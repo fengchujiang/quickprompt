@@ -466,6 +466,63 @@ function qpRemoveVariableOccurrences(content, name) {
 	return { content: out, count: count };
 }
 
+/* ---------------------------------------------------------------------------
+ * Variable autocomplete in the template editor.
+ * All scanning is pure so the trigger rules are unit-testable without a DOM.
+ * -------------------------------------------------------------------------*/
+
+/* Locate an OPEN placeholder right before the caret.
+ * Returns { start, caret, query } where start is the index of the opening
+ * braces, or null when the caret is not inside a freshly typed "{{".
+ * Accepted openers: half-width "{{" and full-width "｛｛" (same for closers).
+ * Rejected: already-closed tokens, newlines, whitespace, runaway length —
+ * otherwise an unclosed brace far above would keep the popup open forever. */
+function qpAutocompleteContext(value, caret) {
+	var text = typeof value === 'string' ? value : '';
+	var pos = typeof caret === 'number' && caret >= 0 && caret <= text.length ? caret : text.length;
+	var before = text.slice(0, pos);
+	var half = before.lastIndexOf('{{');
+	var wide = before.lastIndexOf('\uFF5B\uFF5B');
+	var start = half > wide ? half : wide;
+	if (start < 0) return null;
+	var segment = before.slice(start + 2);
+	if (segment.indexOf('\n') >= 0 || segment.indexOf('\r') >= 0) return null;
+	if (segment.indexOf('}}') >= 0 || segment.indexOf('\uFF5D\uFF5D') >= 0) return null;
+	if (/\s/.test(segment)) return null;
+	if (segment.length > 60) return null;
+	return { start: start, caret: pos, query: segment };
+}
+
+/* Replace the open token (opener .. caret) with a completed {{name}} and report
+ * where the caret should land. Always writes half-width braces so the stored
+ * template matches the {{name}} grammar used everywhere else. */
+function qpApplyVariableInsert(value, caret, ctx, name) {
+	var text = typeof value === 'string' ? value : '';
+	var pos = typeof caret === 'number' && caret >= 0 && caret <= text.length ? caret : text.length;
+	var startIndex = ctx && typeof ctx.start === 'number' ? ctx.start : pos;
+	var clean = String(name == null ? '' : name).trim();
+	if (!clean) return { content: text, caret: pos };
+	var token = '{{' + clean + '}}';
+	return {
+		content: text.slice(0, startIndex) + token + text.slice(pos),
+		caret: startIndex + token.length
+	};
+}
+
+/* Match variables against the typed query; append a "create" row when the query
+ * is non-empty and matches no existing name exactly. Case-insensitive contains.
+ * `limit` keeps the popup shallow (default 8). */
+function qpVariableMatches(variables, query, limit) {
+	var q = String(query == null ? '' : query).toLowerCase();
+	var max = Math.max(1, Number(limit) || 8);
+	var all = (variables || []).filter(function (v) { return v && typeof v.name === 'string'; });
+	var rows = all.filter(function (v) { return v.name.toLowerCase().indexOf(q) >= 0; })
+		.map(function (v) { return { name: v.name, create: false }; });
+	var exact = all.some(function (v) { return v.name.toLowerCase() === q; });
+	if (q && !exact) rows.push({ name: String(query).trim(), create: true });
+	return rows.slice(0, max);
+}
+
 function qpUndeclaredPlaceholders(content, variables) {
 	var declared = {};
 	(variables || []).forEach(function (v) { declared[v.name] = true; });
@@ -980,6 +1037,9 @@ var QP_CORE = {
 	qpUnusedVariables: qpUnusedVariables, qpUndeclaredPlaceholders: qpUndeclaredPlaceholders,
 	qpRenameVariableOccurrences: qpRenameVariableOccurrences,
 	qpRemoveVariableOccurrences: qpRemoveVariableOccurrences,
+	qpAutocompleteContext: qpAutocompleteContext,
+	qpApplyVariableInsert: qpApplyVariableInsert,
+	qpVariableMatches: qpVariableMatches,
 	qpMissingValues: qpMissingValues, qpValidatePromptDraft: qpValidatePromptDraft,
 	qpNewVariable: qpNewVariable, qpDuplicatePrompt: qpDuplicatePrompt,
 	qpSearchPrompts: qpSearchPrompts, qpSortPrompts: qpSortPrompts,

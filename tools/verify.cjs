@@ -61,7 +61,7 @@ const pkg = JSON.parse(read(r('package.json')));
 async function main() {
 	section('1. Source / manifest shape');
 	check('package name is quickprompt', () => assert.equal(pkg.name, 'quickprompt'));
-	check('version 0.2.23', () => assert.equal(pkg.version, '0.2.23'));
+	check('version 0.2.24', () => assert.equal(pkg.version, '0.2.24'));
 	check('exports["./client"] -> lib/client.js', () => assert.equal(pkg.exports['./client'], './lib/client.js'));
 	check('exports["."] -> lib/index.js (Host ESM)', () => assert.equal(pkg.exports['.'], './lib/index.js'));
 	check('dsh.client is the minimal proven manifest', () => assert.deepEqual(pkg.dsh.client, { platform: 'web' }));
@@ -821,13 +821,14 @@ async function main() {
 	check('template editor highlights {{variables}} in place, IME-safe', () => {
 		const value = '你好 {{name}}，共 {{n}} 项';
 		const collect = (tree) => {
-			const spans = [], areas = [], backs = [];
+			const spans = [], areas = [], backs = [], mirrors = [];
 			walk(tree, (n) => {
 				if (n.props && n.props.className === 'qp-ph') spans.push(textOf(n));
 				if (n.type === 'textarea') areas.push(n);
-				if (n.props && n.props['aria-hidden'] === 'true') backs.push(n);
+				if (n.props && n.props['data-qp-role'] === 'highlight') backs.push(n);
+				if (n.props && n.props['data-qp-role'] === 'mirror') mirrors.push(n);
 			});
-			return { spans, areas, backs };
+			return { spans, areas, backs, mirrors };
 		};
 		HR.reset();
 		const r1 = HR.render(HT.QpTemplateEditor, {
@@ -1024,6 +1025,121 @@ async function main() {
 		assert.equal(saved.variables.length, 1);
 		assert.equal(saved.variables[0].name, 'ab');
 		hookState.prompts = prevPrompts;
+	});
+	check('qpAutocompleteContext: half + full width trigger, closed tokens rejected', () => {
+		const half = C.qpAutocompleteContext('hi {{na', 7);
+		assert.equal(half.start, 3);
+		assert.equal(half.query, 'na');
+		assert.equal(half.caret, 7);
+		const wide = C.qpAutocompleteContext('hi ｛｛na', 7);
+		assert.equal(wide.start, 3, 'full-width braces trigger too');
+		assert.equal(wide.query, 'na');
+		assert.equal(C.qpAutocompleteContext('{{name}}', 8), null, 'closed token must not re-open');
+		assert.equal(C.qpAutocompleteContext('{{\na', 4), null, 'newline ends the trigger');
+		assert.equal(C.qpAutocompleteContext('{{a b', 5), null, 'whitespace ends the trigger');
+		assert.equal(C.qpAutocompleteContext('hello', 5), null);
+		assert.equal(C.qpAutocompleteContext('{{' + 'a'.repeat(61), 63), null, 'runaway length is ignored');
+	});
+
+	check('qpApplyVariableInsert normalises to half-width and reports the caret', () => {
+		const ctx = C.qpAutocompleteContext('x {{na', 6);
+		const r = C.qpApplyVariableInsert('x {{na', 6, ctx, 'name');
+		assert.equal(r.content, 'x {{name}}');
+		assert.equal(r.caret, 10);
+		/* Full-width opener is replaced by the canonical {{name}} grammar. */
+		const wctx = C.qpAutocompleteContext('x ｛｛na', 6);
+		assert.equal(C.qpApplyVariableInsert('x ｛｛na', 6, wctx, 'name').content, 'x {{name}}');
+		/* Empty name is a no-op. */
+		assert.equal(C.qpApplyVariableInsert('a {{b', 5, ctx, '  ').content, 'a {{b');
+	});
+
+	check('qpVariableMatches filters by contains and offers create only when new', () => {
+		const vars = [{ name: 'name' }, { name: 'count' }];
+		const rows = C.qpVariableMatches(vars, 'na', 8);
+		assert.equal(rows.length, 2, 'one match + one create row');
+		assert.equal(rows[0].name, 'name');
+		assert.equal(rows[0].create, false);
+		assert.equal(rows[1].name, 'na');
+		assert.equal(rows[1].create, true);
+		/* Exact match suppresses the create row. */
+		const exact = C.qpVariableMatches(vars, 'name', 8);
+		assert.equal(exact.length, 1);
+		assert.equal(exact[0].create, false);
+		/* Empty query lists existing variables only. */
+		const all = C.qpVariableMatches(vars, '', 8);
+		assert.equal(all.length, 2);
+		assert.ok(all.every((r) => r.create === false));
+	});
+
+	check('QpTemplateEditor: "{{" opens a caret popup, Enter inserts, Esc closes', () => {
+		let value = '';
+		const created = [];
+		const render = () => HR.render(HT.QpTemplateEditor, {
+			value, onChange: (v) => { value = v; }, placeholder: '', opts: {},
+			variables: [{ name: 'name' }, { name: 'count' }],
+			onCreateVariable: (n) => { created.push(n); }
+		});
+		const popup = (tree) => {
+			let box = null;
+			walk(tree, (n) => { if (n.props && n.props.role === 'listbox') box = n; });
+			return box;
+		};
+		const options = (tree) => {
+			const out = [];
+			walk(tree, (n) => { if (n.props && n.props.role === 'option') out.push(textOf(n)); });
+			return out;
+		};
+		const area = (tree) => {
+			let ta = null;
+			walk(tree, (n) => { if (n.type === 'textarea') ta = n; });
+			return ta;
+		};
+		const key = (tree, k) => area(tree).props.onKeyDown({
+			key: k, target: { selectionStart: value.length },
+			preventDefault() {}, stopPropagation() {}
+		});
+
+		HR.reset();
+		const typeInto = (tree, next) => area(tree).props.onChange({
+			target: { value: next, selectionStart: next.length }
+		});
+		render();
+		/* Typing is one character per event: the first brace does nothing, the
+		 * second one opens the popup (a paste of "{{" deliberately does not). */
+		typeInto(render().tree, '{');
+		const rA = render();
+		assert.equal(popup(rA.tree), null, 'a single brace must not open the popup');
+		typeInto(rA.tree, '{{');
+		const r1 = render();
+		assert.ok(popup(r1.tree), 'popup must open on {{');
+		assert.equal(options(r1.tree).length, 2, 'both variables listed');
+
+		/* Typing narrows the list; an unknown name offers a create row. */
+		typeInto(r1.tree, '{{c');
+		typeInto(render().tree, '{{co');
+		const r2 = render();
+		assert.equal(options(r2.tree).length, 2, 'count + create co');
+		assert.ok(textOf(popup(r2.tree)).indexOf('新建变量') >= 0);
+
+		/* ArrowDown moves onto the create row, Enter accepts it. */
+		key(r2.tree, 'ArrowDown');
+		const r2b = render();
+		key(r2b.tree, 'Enter');
+		const r3 = render();
+		assert.deepEqual(created, ['co'], 'unknown name becomes a real variable');
+		assert.equal(value, '{{co}}');
+		assert.equal(popup(r3.tree), null, 'popup closes after insert');
+
+		/* Escape closes without inserting. */
+		typeInto(r3.tree, '{{co}}{');
+		typeInto(render().tree, '{{co}}{{');
+		typeInto(render().tree, '{{co}}{{n');
+		const r4 = render();
+		assert.ok(popup(r4.tree), 'reopened on the second token');
+		key(r4.tree, 'Escape');
+		const r5 = render();
+		assert.equal(popup(r5.tree), null, 'Esc closes the popup');
+		assert.equal(value, '{{co}}{{n', 'Esc must not modify the text');
 	});
 	check('CommandPalette: opening / closing does NOT change hook order', () => {
 		HR.reset();

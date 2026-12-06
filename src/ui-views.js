@@ -882,6 +882,15 @@ function MainPanel(props) {
 				return;
 			}
 			if (ev.key !== 'Escape') return;
+			/* An open variable autocomplete owns Escape: close only the popup and
+			 * consume the key, otherwise DSH closes the whole plugin panel. */
+			if (QP_AC.close) {
+				var closeAc = QP_AC.close;
+				QP_AC.close = null;
+				ev.preventDefault(); ev.stopPropagation();
+				closeAc();
+				return;
+			}
 			/* Consume Escape whenever the palette is open or focus is inside our
 			 * panel, so DSH never interprets it as "close the plugin panel" and
 			 * navigates back to the last conversation. Exception: native

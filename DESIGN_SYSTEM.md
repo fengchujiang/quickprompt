@@ -2,7 +2,7 @@
 
 > **文档定位**：QuickPrompt 插件的**唯一设计规范**。所有 UI 相关的创建、修改、美化、故障修复，**必须先查阅本文档**；颜色、尺寸、字体、按钮、圆角、阴影等设计决策，一律以本文档定义的令牌（token）为准，不得引入字面色值或自造 token。
 >
-> **版本**：v1.6（2026-12-06 · §10.3 改为模板就地标红 + 输入法红线；v1.5 · 实时预览；v1.4 · §6.1.1 多选模态；v1.3 · §3.1 统一选中态、§10.2 未完成视图）
+> **版本**：v1.7（2026-12-06 · 新增 §10.4 变量自动补全；v1.6 · §10.3 就地标红 + 输入法红线；v1.5 · 实时预览；v1.4 · §6.1.1 多选模态；v1.3 · §3.1 统一选中态、§10.2 未完成视图）
 > **依据**：
 > - Fluent 2 设计语言：https://fluent2.microsoft.design/
 > - DSH 宿主主题令牌：随包 `@deepseek-ai/dsh-client-ui-theme/src/styles/`（`base.css` / `corner-shape.css` / `focus.css` / `shadow.css` / `design-platform.css`），已从本机 `app.asar` 只读提取核对，全部 `--dsw-alias-*` 均确认为**官方真实定义**（非臆造）。
@@ -348,6 +348,24 @@
 > 其它约束：`QpTemplateEditor` 的 hooks（`useRef` ×2 / `useState` composing / `useEffect` 撑高）必须留在组件内部，调用方用 `qpTemplateEditor()` 生成**元素**而非直接调用，否则 hook 数量随渲染路径变化会白屏（见 §12 红线）。
 >
 > 已知取舍：非组词状态下选中文本时看不到字（文字透明），仅见选区底色。接受该取舍以换取"红色变量直接显示在模板里"。
+
+### 10.4 变量自动补全（模板编辑器）
+
+输入 `{{`（半角）或 `｛｛`（全角）在光标处弹出变量列表；选择后插入并补全为 `{{name}}`。
+
+| 项 | 规格 |
+|---|---|
+| 触发 | 仅**单字符输入**触发；已闭合、含换行/空白、距开括号 > 60 字符、粘贴、IME 组词均不触发 |
+| 锚点 | **跟随光标**：用同字体度量的隐藏镜像测出光标 `offsetTop/offsetLeft`，减 `scrollTop`；右侧越界左移，下方 < 204px 翻到光标行上方 |
+| 容器 | `position:absolute`、`z-index 45`、`min-width 200 / max-width 260`、`max-height 200` 内滚动、`padding 4`、`radius sm`、`layer-1` 底、`0.5px border-l2`、`elevation-panel` |
+| 列表项 | `padding 6px 8px`、`radius xs`、`12px`；左侧 `{{name}}` 用 `state-error-primary`（与模板内标红一致）；右侧说明 `10px`：已有变量 `text3`「变量」，新建项 `brand`「新建变量 ↵」 |
+| 选中态 | `interactive-bg-active`（与 §3.1 全局选中态同一 token，不用品牌色填充） |
+| 键盘 | `↑ ↓` 循环移动、`Enter`/`Tab` 选中（必须 `preventDefault`）、`Esc` 仅关闭下拉 |
+| 鼠标 | 列表项用 `onMouseDown` + `preventDefault`，防止 textarea 失焦与光标丢失 |
+| 插入 | 将「开括号 → 光标」整段替换为半角 `{{name}}`，光标落在 `}}` 之后；全角开括号随之规范化 |
+| 新建 | 查询非空且无同名变量时出现「新建变量」，选中即创建，**无二次确认** |
+
+> **红线（Esc 归属）**：面板级 Escape 监听在 window 捕获阶段执行并会消费按键。下拉打开时必须通过 `QP_AC` 桥接让面板处理器**先关下拉再 `stopPropagation`**，否则一次 Esc 会连带关闭整个插件面板——与 §12 的「Esc 泄漏」属同一类问题。
 
 ---
 ## 11. 设计与变更工作流（强制）

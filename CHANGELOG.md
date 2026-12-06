@@ -1,5 +1,21 @@
 # QuickPrompt · CHANGELOG
 
+## v0.2.24 — 2026-12-06 · 模板里输入 {{ 弹出变量补全（用户需求）
+
+用户需求：输入 `{{` 自动列出全部变量，键盘/鼠标选择后插入并补全 `}}`；下拉跟随光标；输入不存在的名字直接建变量；半角与全角都识别。
+
+1. **光标跟随的下拉**：`<textarea>` 没有光标坐标 API，用**隐藏镜像层**测量——把 `value.slice(0, caret)` 写进与编辑器同字体/行高/内边距的镜像 div，末尾放 0 宽标记 span，读其 `offsetTop/offsetLeft`，再减去 `scrollTop` 得到相对位置；超出右边界左移、下方空间不足（< 204px）翻到光标行上方。测量在 `useEffect` 内完成，且只有坐标变化才 `setPos`，不会自激循环。
+2. **触发规则**（`qpAutocompleteContext`，纯函数）：识别半角 `{{` 与全角 `｛｛`；已闭合（`}}` / `｝｝`）、含换行、含空白、长度 > 60 均不触发；**只认单字符输入**（`delta === 1`），粘贴与输入法组词不弹。
+3. **列表与新建**：`qpVariableMatches` 按名称包含匹配（不区分大小写，上限 8 条）；查询非空且无同名变量时追加一条 **「新建变量」**，`Enter` 即创建并插入，**无需确认**（表单里直接加进变量列表；详情页里立即 patch）。
+4. **键盘**：`↑ ↓` 移动（循环）、`Enter` / `Tab` 选中（`preventDefault` 防换行/焦点跳走）、`Esc` 只关下拉。鼠标用 `onMouseDown` + `preventDefault`，避免 textarea 失焦丢光标。
+5. **Escape 归属**：面板级 Escape 处理器在 window **捕获阶段**先跑，会吃掉按键。新增 `QP_AC` 桥接对象——下拉打开时注册关闭函数，面板处理器优先关闭下拉并 `stopPropagation`，因此一次 `Esc` 不会把整个插件面板关掉。
+6. **插入**：`qpApplyVariableInsert` 把「开括号 → 光标」整段替换为半角 `{{name}}`（全角开括号一并规范化），返回新光标位置；`useEffect` 里 `setSelectionRange` 把光标放回 `}}` 之后。
+7. **两个编辑器都支持**：新建/编辑页与详情页的「编辑模板」共用 `QpTemplateEditor`（后者同时获得就地高亮）。
+
+验证：`build.cjs` **23** 项断言全绿（新增第 23 条「caret-anchored variable autocomplete」：纯函数存在、方向键与 Enter/Tab 分支、`QP_AC` 桥接与面板侧消费、`onCreateVariable` 接线、全角 `\uFF5B` 识别）；`verify.cjs` **105 PASS / 0 FAIL**，新增 4 项——`qpAutocompleteContext`（半角/全角触发、闭合/换行/空白/超长拒绝）、`qpApplyVariableInsert`（半角化、光标位置、空名 no-op）、`qpVariableMatches`（包含匹配、同名不出现「新建」、空查询只列已有）、以及编辑器交互（单 `{` 不弹、第二个 `{` 弹出并列出全部、继续输入收窄、「新建变量」经 ↓ + Enter 创建并插入、`Esc` 关闭且不改文本）。
+
+敏感性反向验证（两项）：把插入改成空实现 → verify 该测试失败（`'{{co' !== '{{co}}'`）；把面板侧的 `if (QP_AC.close)` 改成 `if (false)` → build 第 23 条失败并拒绝写出产物。恢复后全绿。
+
 ## v0.2.23 — 2026-12-06 · 删除变量即时清除模板引用（用户反馈）
 
 用户反馈：「删除某个变量时，模板里还留着 `{{name}}`，希望一起删掉」。

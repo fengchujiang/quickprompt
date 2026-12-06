@@ -214,7 +214,8 @@ function qpTextarea(value, onChange, placeholder, opts) {
 	});
 }
 
-/* Template editor with IN-PLACE variable highlighting.
+/* Template editor with IN-PLACE variable highlighting AND a caret-anchored
+ * variable autocomplete.
  *
  * A <textarea> draws one colour for its whole value, so the coloured glyphs
  * come from a backdrop layer that renders the same text with {{placeholders}}
@@ -225,12 +226,29 @@ function qpTextarea(value, onChange, placeholder, opts) {
  * IME SAFETY: while a composition is active the textarea switches back to its
  * normal colour and the backdrop is hidden. Otherwise Chinese candidates would
  * be transparent and the user would type blind — the reason the naive version
- * of this trick is unusable in a Chinese-first product. */
+ * of this trick is unusable in a Chinese-first product.
+ *
+ * AUTOCOMPLETE: typing "{{" (half- or full-width) opens a list of variables
+ * anchored to the caret. The caret's x/y is measured with an invisible mirror
+ * of the same text (there is no API for caret coordinates), then a popup is
+ * placed there, flipped above the line when it would overflow. */
+var QP_AC = { close: null };
+
 function QpTemplateEditor(props) {
 	var o = props.opts || {};
 	var taRef = useRef(null);
 	var backRef = useRef(null);
+	var wrapRef = useRef(null);
+	var mirrorRef = useRef(null);
+	var markerRef = useRef(null);
+	var caretRef = useRef(0);
+	var pendingCaret = useRef(null);
 	var [composing, setComposing] = useState(false);
+	var [ac, setAc] = useState(null);
+	var [pos, setPos] = useState({ top: 0, left: 0 });
+
+	var variables = props.variables || [];
+	var items = ac ? qpVariableMatches(variables, ac.query, 8) : [];
 
 	/* Grow with the content, same 3..maxRows rule as QpTextarea. */
 	useEffect(function () {
@@ -242,16 +260,109 @@ function QpTemplateEditor(props) {
 		el.style.height = (lines * line + 14) + 'px';
 	}, [props.value]);
 
+	/* Put the caret back after a programmatic insert; React re-render otherwise
+	 * drops it to the end of the value. */
+	useEffect(function () {
+		var el = taRef.current;
+		if (!el || pendingCaret.current == null) return;
+		var at = pendingCaret.current;
+		pendingCaret.current = null;
+		try { el.setSelectionRange(at, at); } catch (err) {}
+	}, [props.value]);
+
+	/* Let the panel-level Escape handler close the popup: window capture runs
+	 * before the textarea's own keydown, so the editor never sees that key. */
+	useEffect(function () {
+		QP_AC.close = ac ? function () { setAc(null); } : null;
+		return function () { QP_AC.close = null; };
+	}, [ac]);
+
+	/* Measure the caret with the mirror, then clamp / flip the popup. */
+	useEffect(function () {
+		if (!ac) return;
+		var ta = taRef.current;
+		var wrap = wrapRef.current;
+		var marker = markerRef.current;
+		if (!ta || !wrap || !marker) return;
+		var lineH = 20;
+		var top = marker.offsetTop - ta.scrollTop + lineH + 4;
+		var left = marker.offsetLeft;
+		var maxLeft = Math.max(0, wrap.clientWidth - 244);
+		if (left > maxLeft) left = maxLeft;
+		if (top + 204 > wrap.clientHeight) {
+			top = Math.max(0, marker.offsetTop - ta.scrollTop - 204);
+		}
+		if (top !== pos.top || left !== pos.left) setPos({ top: top, left: left });
+	}, [ac, props.value]);
+
 	function syncScroll() {
 		var ta = taRef.current;
 		var back = backRef.current;
 		if (!ta || !back) return;
 		back.scrollTop = ta.scrollTop;
 		back.scrollLeft = ta.scrollLeft;
+		if (ac) setAc(null);
 	}
 
-	/* Identical box model on both layers — any divergence shows up as glyphs
-	 * drifting against their highlight. */
+	function availableRows(query) {
+		var rows = qpVariableMatches(variables, query, 8);
+		if (typeof props.onCreateVariable !== 'function') {
+			rows = rows.filter(function (r) { return !r.create; });
+		}
+		return rows;
+	}
+
+	function handleChange(ev) {
+		var el = ev.target;
+		var next = el.value;
+		var caret = typeof el.selectionStart === 'number' ? el.selectionStart : next.length;
+		caretRef.current = caret;
+		var delta = next.length - String(props.value || '').length;
+		props.onChange(next);
+		/* Only single-character typing opens the popup: paste, IME and deletes
+		 * must never pop it. */
+		if (composing || delta !== 1) { if (ac) setAc(null); return; }
+		var ctx = qpAutocompleteContext(next, caret);
+		if (!ctx) { if (ac) setAc(null); return; }
+		var rows = availableRows(ctx.query);
+		if (!rows.length) { if (ac) setAc(null); return; }
+		setAc({ start: ctx.start, caret: ctx.caret, query: ctx.query, active: 0 });
+	}
+
+	function choose(row) {
+		if (!row || !ac) return;
+		var caret = caretRef.current;
+		var applied = qpApplyVariableInsert(props.value, caret, ac, row.name);
+		if (row.create && typeof props.onCreateVariable === 'function') props.onCreateVariable(row.name);
+		pendingCaret.current = applied.caret;
+		setAc(null);
+		if (applied.content !== props.value) props.onChange(applied.content);
+	}
+
+	function handleKeyDown(ev) {
+		if (typeof ev.target.selectionStart === 'number') caretRef.current = ev.target.selectionStart;
+		if (!ac || !items.length) return;
+		var n = items.length;
+		if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+			ev.preventDefault();
+			var step = ev.key === 'ArrowDown' ? 1 : -1;
+			setAc(Object.assign({}, ac, { active: (ac.active + step + n) % n }));
+			return;
+		}
+		if (ev.key === 'Enter' || ev.key === 'Tab') {
+			ev.preventDefault();
+			choose(items[Math.max(0, Math.min(n - 1, ac.active))]);
+			return;
+		}
+		if (ev.key === 'Escape') {
+			ev.preventDefault();
+			ev.stopPropagation();
+			setAc(null);
+		}
+	}
+
+	/* Identical box model on every layer — any divergence shows up as glyphs
+	 * drifting against their highlight or a popup anchored to the wrong spot. */
 	var shared = {
 		boxSizing: 'border-box', width: '100%', margin: 0,
 		fontFamily: 'inherit', fontSize: 12, lineHeight: '20px',
@@ -261,9 +372,52 @@ function QpTemplateEditor(props) {
 		borderRadius: 'var(--dsw-radius-sm)'
 	};
 
-	return e('div', { style: { position: 'relative', width: '100%' } },
+	var mirror = e('div', {
+		ref: mirrorRef, 'aria-hidden': 'true', 'data-qp-role': 'mirror',
+		style: Object.assign({}, shared, {
+			position: 'absolute', top: 0, left: 0, right: 0, zIndex: -1,
+			visibility: 'hidden', pointerEvents: 'none', height: 'auto',
+			background: 'transparent', borderColor: 'transparent'
+		})
+	},
+		e('span', null, ac ? props.value.slice(0, ac.caret) : ''),
+		e('span', { ref: markerRef, style: { display: 'inline-block', width: 0, height: '20px' } })
+	);
+
+	var dropdown = ac && items.length ? e('div', {
+		key: 'qp-ac', className: 'qp-scroll', role: 'listbox',
+		style: {
+			position: 'absolute', zIndex: 45, top: pos.top, left: pos.left,
+			minWidth: 200, maxWidth: 260, maxHeight: 200, overflow: 'auto',
+			padding: 4, background: QP_C.layer1,
+			border: '0.5px solid ' + QP_C.border,
+			borderRadius: 'var(--dsw-radius-sm)',
+			boxShadow: 'var(--dsw-elevation-panel)'
+		}
+	}, items.map(function (row, i) {
+		return e('div', {
+			key: 'ac-' + (row.create ? 'new-' : '') + row.name,
+			role: 'option', 'aria-selected': i === ac.active ? 'true' : 'false',
+			onMouseDown: function (ev) { ev.preventDefault(); choose(row); },
+			onMouseEnter: function () { if (i !== ac.active) setAc(Object.assign({}, ac, { active: i })); },
+			style: {
+				display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer',
+				padding: '6px 8px', borderRadius: 'var(--dsw-radius-xs)',
+				background: i === ac.active ? QP_C.active : 'transparent',
+				fontSize: 12, color: QP_C.text
+			}
+		},
+			e('code', { style: { fontSize: 11, color: QP_C.placeholder, background: 'transparent' } }, '{{' + row.name + '}}'),
+			e('span', { style: { flex: 1 } }),
+			e('span', { style: { fontSize: 10, color: row.create ? QP_C.brand : QP_C.text3, whiteSpace: 'nowrap' } },
+				row.create ? '新建变量 ↵' : '变量')
+		);
+	})) : null;
+
+	return e('div', { ref: wrapRef, style: { position: 'relative', width: '100%' } },
+		mirror,
 		e('div', {
-			ref: backRef, 'aria-hidden': 'true',
+			ref: backRef, 'aria-hidden': 'true', 'data-qp-role': 'highlight',
 			style: Object.assign({}, shared, {
 				position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 0,
 				overflow: 'hidden', pointerEvents: 'none',
@@ -277,9 +431,15 @@ function QpTemplateEditor(props) {
 		e('textarea', {
 			ref: taRef, className: 'qp-textarea', value: props.value,
 			placeholder: props.placeholder || '', disabled: !!o.disabled, spellCheck: false,
-			onChange: function (ev) { props.onChange(ev.target.value); },
+			onChange: handleChange,
+			onKeyDown: handleKeyDown,
 			onScroll: syncScroll,
-			onCompositionStart: function () { setComposing(true); },
+			onClick: function (ev) {
+				if (typeof ev.target.selectionStart === 'number') caretRef.current = ev.target.selectionStart;
+				if (ac) setAc(null);
+			},
+			onBlur: function () { if (ac) setAc(null); },
+			onCompositionStart: function () { setComposing(true); if (ac) setAc(null); },
 			onCompositionEnd: function () { setComposing(false); },
 			style: Object.assign({}, shared, o.style || {}, {
 				position: 'relative', zIndex: 1, display: 'block',
@@ -288,14 +448,19 @@ function QpTemplateEditor(props) {
 				color: composing ? QP_C.text : 'transparent',
 				caretColor: QP_C.text
 			})
-		})
+		}),
+		dropdown
 	);
 }
 
-/* Element factory — mirrors qpTextarea so call sites read the same way. */
+/* Element factory — mirrors qpTextarea so call sites read the same way.
+ * Pass `variables` + `onCreateVariable` in opts to enable the autocomplete. */
 function qpTemplateEditor(value, onChange, placeholder, opts) {
+	var o = opts || {};
 	return e(QpTemplateEditor, {
-		value: value, onChange: onChange, placeholder: placeholder, opts: opts || {}
+		value: value, onChange: onChange, placeholder: placeholder, opts: o,
+		variables: o.variables || [],
+		onCreateVariable: o.onCreateVariable || null
 	});
 }
 
@@ -538,6 +703,18 @@ function PromptForm(props) {
 		setVariables(variables.filter(function (_, j) { return j !== i; }));
 	}
 
+	/* Creating a variable from inside the autocomplete: no confirmation, the
+	 * entry is added and the {{name}} token is inserted by the editor. */
+	function createVariableFromTemplate(name) {
+		var clean = String(name == null ? '' : name).trim();
+		if (!clean) return;
+		var lower = clean.toLowerCase();
+		if (variables.some(function (v) { return String(v.name).toLowerCase() === lower; })) return;
+		setVariables(variables.concat([{
+			name: clean, type: 'text', value: '', defaultValue: '', required: false, description: ''
+		}]));
+	}
+
 	function submit() {
 		var check = qpValidatePromptDraft({ title: title, content: content, variables: variables }, state.categories);
 		if (check.errors.length) { setError(check.errors.join('；')); return; }
@@ -625,7 +802,10 @@ function PromptForm(props) {
 		e('div', { style: rowStyle }, qpLabel('标题'), qpInput(title, function (v) { setTitle(v); setError(''); }, '必填，例如：产品对比表生成')),
 		e('div', { style: rowStyle },
 			qpLabel('原始模板'),
-			qpTemplateEditor(content, setContent, '用 {{variable_name}} 插入变量，支持长文本与换行', { maxRows: 12, style: { minHeight: 160 } }),
+			qpTemplateEditor(content, setContent, '用 {{variable_name}} 插入变量，支持长文本与换行', {
+				maxRows: 12, style: { minHeight: 160 },
+				variables: variables, onCreateVariable: createVariableFromTemplate
+			}),
 			e('div', { style: { marginTop: 8, fontSize: 11, color: QP_C.text3 } },
 				'检测到的占位符：' + (qpExtractPlaceholders(content).join('、') || '无') +
 				(qpExtractPlaceholders(content).length ? '（模板中已实时标红）' : ''))
@@ -760,9 +940,24 @@ function PromptDetail(props) {
 				else { setDraftContent(p.content); setEditingTemplate(true); }
 			}, editingTemplate ? '保存模板' : '编辑模板')
 		),
-		editingTemplate
-			? qpTextarea(draftContent, setDraftContent, '原始模板', { maxRows: 12, style: { minHeight: 140 } })
-			: e('pre', { style: { whiteSpace: 'pre-wrap', wordBreak: 'break-word', fontSize: 12, lineHeight: 1.8, margin: 0, padding: 12, borderRadius: 'var(--dsw-radius-sm)', background: QP_C.bg, border: '0.5px solid ' + QP_C.border, color: QP_C.text } }, qpHightlightTemplate(p.content)),
+	editingTemplate
+		? qpTemplateEditor(draftContent, setDraftContent, '原始模板', {
+			maxRows: 12, style: { minHeight: 140 },
+			variables: p.variables,
+			onCreateVariable: function (name) {
+				var clean = String(name == null ? '' : name).trim();
+				if (!clean) return;
+				var lower = clean.toLowerCase();
+				if (p.variables.some(function (v) { return String(v.name).toLowerCase() === lower; })) return;
+				patch({
+					variables: p.variables.concat([{
+						name: clean, type: 'text', value: '', defaultValue: '', required: false, description: ''
+					}])
+				});
+				setToast('已新建变量 {{' + clean + '}}');
+			}
+		})
+		: e('pre', { style: { whiteSpace: 'pre-wrap', wordBreak: 'break-word', fontSize: 12, lineHeight: 1.8, margin: 0, padding: 12, borderRadius: 'var(--dsw-radius-sm)', background: QP_C.bg, border: '0.5px solid ' + QP_C.border, color: QP_C.text } }, qpHightlightTemplate(p.content)),
 		toast ? e('div', { style: { marginTop: 10, fontSize: 11, color: QP_C.success } }, toast) : null
 	);
 }

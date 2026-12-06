@@ -106,7 +106,7 @@ const checks = [
 	 * hide the backdrop, otherwise Chinese candidates are invisible. */
 	['template editor highlights in place and survives IME', (() => {
 		const editor = /function QpTemplateEditor\(props\) \{[\s\S]*?props\.value \? qpHightlightTemplate\(props\.value\)/.test(out);
-		const ime = /onCompositionStart:\s*function \(\) \{ setComposing\(true\); \}/.test(out) &&
+		const ime = /onCompositionStart:\s*function \(\) \{ setComposing\(true\);/.test(out) &&
 			/visibility:\s*composing \? 'hidden' : 'visible'/.test(out);
 		const formUses = /qpTemplateEditor\(content,/.test(out);
 		const noStalePreview = !/实时预览/.test(out);
@@ -120,7 +120,19 @@ const checks = [
 	 * the form AND in the detail panel, so no dangling reference survives. */
 	['variable delete syncs template placeholders', /function qpRemoveVariableOccurrences/.test(out) &&
 		/qpRemoveVariableOccurrences\(content, v\.name\)/.test(out) &&
-		/qpRemoveVariableOccurrences\(p\.content, v\.name\)/.test(out)]
+		/qpRemoveVariableOccurrences\(p\.content, v\.name\)/.test(out)],
+	/* "{{" autocompletes to a variable list anchored at the caret; Enter/Tab
+	 * inserts, Escape closes the popup (not the panel), and a name that does not
+	 * exist yet can be created inline. */
+	['caret-anchored variable autocomplete', (() => {
+		const detect = /function qpAutocompleteContext/.test(out) && /function qpVariableMatches/.test(out);
+		const keys = /ev\.key === 'Enter' \|\| ev\.key === 'Tab'/.test(out) &&
+			/ev\.key === 'ArrowDown' \|\| ev\.key === 'ArrowUp'/.test(out);
+		const bridge = /var QP_AC = \{ close: null \}/.test(out) && /if \(QP_AC\.close\) \{/.test(out);
+		const create = /onCreateVariable: createVariableFromTemplate/.test(out);
+		const fullwidth = /\\uFF5B\\uFF5B/.test(out);
+		return detect && keys && bridge && create && fullwidth;
+	})()]
 ];
 let bad = 0;
 for (const [label, ok] of checks) {
