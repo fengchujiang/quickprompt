@@ -61,7 +61,7 @@ const pkg = JSON.parse(read(r('package.json')));
 async function main() {
 	section('1. Source / manifest shape');
 	check('package name is quickprompt', () => assert.equal(pkg.name, 'quickprompt'));
-	check('version 0.2.19', () => assert.equal(pkg.version, '0.2.19'));
+	check('version 0.2.20', () => assert.equal(pkg.version, '0.2.20'));
 	check('exports["./client"] -> lib/client.js', () => assert.equal(pkg.exports['./client'], './lib/client.js'));
 	check('exports["."] -> lib/index.js (Host ESM)', () => assert.equal(pkg.exports['.'], './lib/index.js'));
 	check('dsh.client is the minimal proven manifest', () => assert.deepEqual(pkg.dsh.client, { platform: 'web' }));
@@ -816,6 +816,38 @@ async function main() {
 		HR.reset();
 		const d = HR.render(HT.PromptDetail, { store: fakeStore, promptId: 'pf-focus', onBack() {}, onEdit() {}, onDelete() {}, onToast() {} });
 		assert.deepEqual(rowKeys(d.tree), ['var-0'], 'detail rows are positional too');
+		hookState.prompts = prevPrompts;
+	});
+	check('PromptForm: live preview highlights {{variables}} before saving', () => {
+		const prevPrompts = hookState.prompts;
+		hookState.prompts = [{
+			id: 'pf-preview', title: 'T', description: '', content: '你好 {{name}}，共 {{n}} 项',
+			categoryId: C.QP_DEFAULT_CATEGORY_ID, tags: [], favorite: false, pinned: false,
+			variables: [{ name: 'name', type: 'text', value: '', defaultValue: '', required: false, description: '' }],
+			createdAt: 1, updatedAt: 1, deletedAt: null
+		}];
+		const props = { store: fakeStore, promptId: 'pf-preview', onDone() {}, onCancel() {} };
+		const phSpans = (tree) => {
+			const out = [];
+			walk(tree, (n) => { if (n.props && n.props.className === 'qp-ph') out.push(textOf(n)); });
+			return out;
+		};
+		HR.reset();
+		const r1 = HR.render(HT.PromptForm, props);
+		assert.deepEqual(phSpans(r1.tree), ['{{name}}', '{{n}}'],
+			'every placeholder is highlighted on first render, no save required');
+		let labelled = false;
+		walk(r1.tree, (n) => { (n.children || []).forEach((c) => { if (c === '实时预览') labelled = true; }); });
+		assert.ok(labelled, 'preview block must be labelled');
+
+		/* Typing must move the highlight immediately. */
+		let ta = null;
+		walk(r1.tree, (n) => { if (!ta && n.type === HT.QpTextarea) ta = n; });
+		assert.ok(ta && typeof ta.props.onChange === 'function', 'template editor not found');
+		ta.props.onChange('新增 {{extra}} 片段');
+		const r2 = HR.render(HT.PromptForm, props);
+		assert.deepEqual(phSpans(r2.tree), ['{{extra}}'],
+			'preview follows the unsaved text, not the stored template');
 		hookState.prompts = prevPrompts;
 	});
 	check('CommandPalette: opening / closing does NOT change hook order', () => {
