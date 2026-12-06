@@ -265,6 +265,19 @@ function qpEmpty(title, hint, action) {
 
 function qpConfirm(modal, onCancel) {
 	if (!modal) return null;
+	/* Two shapes: a plain {confirmText,onConfirm} pair, or `actions: [{label,
+	 * onClick, primary, danger}]` for multi-choice dialogs (e.g. delete one
+	 * occurrence vs the whole series). Every action closes the dialog itself,
+	 * so callers never need an extra dismiss step. */
+	var actions = Array.isArray(modal.actions) && modal.actions.length
+		? modal.actions.map(function (a, i) {
+			return qpBtn(a.label, function () { a.onClick(); onCancel(); },
+				{ primary: !!a.primary, danger: !!a.danger, quiet: a.quiet });
+		})
+		: [
+			qpBtn('取消', onCancel, { quiet: true }),
+			qpBtn(modal.confirmText || '确认', function () { modal.onConfirm(); onCancel(); }, { primary: !modal.danger, danger: !!modal.danger })
+		];
 	return e('div', {
 		style: {
 			position: 'absolute', inset: 0, zIndex: 40, display: 'flex',
@@ -281,10 +294,7 @@ function qpConfirm(modal, onCancel) {
 		},
 			e('div', { style: { fontSize: 16, fontWeight: 600, color: QP_C.text, marginBottom: 10 } }, modal.title),
 			e('div', { style: { fontSize: 12, lineHeight: 1.8, color: QP_C.text2, whiteSpace: 'pre-wrap' } }, modal.message),
-			e('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 20 } },
-				qpBtn('取消', onCancel, { quiet: true }),
-				qpBtn(modal.confirmText || '确认', function () { modal.onConfirm(); onCancel(); }, { primary: !modal.danger, danger: !!modal.danger })
-			)
+			e('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 20, flexWrap: 'wrap' } }, actions)
 		)
 	);
 }

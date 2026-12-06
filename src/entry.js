@@ -182,6 +182,7 @@ exports.inject = inject;
 exports.__core = QP_CORE;
 exports.__test__ = {
 	qpCreateStore: qpCreateStore,
+	qpConfirm: qpConfirm,
 	SidebarIcon: SidebarIcon,
 	MainPanel: MainPanel,
 	CommandPalette: CommandPalette,

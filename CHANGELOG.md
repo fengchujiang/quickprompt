@@ -1,5 +1,22 @@
 # QuickPrompt · CHANGELOG
 
+## v0.2.18 — 2026-12-06 · 循环待办删除改三选弹窗（用户反馈）
+
+用户反馈：「日历中删除某一天的循环事件，会自动把全部循环日期的待办都删除」。
+
+1. **删除循环发生时弹三选对话框**（日历右侧当日明细 / 未完成视图的行删除按钮）：
+   - **仅删除当前日期**（primary）：只删该次发生，循环规则继续生成其他日期——通过 `exceptions.skipped` 实现；
+   - **删除全部循环日期**（danger）：软删除整个系列（同旧版行为），循环规则停止生成；
+   - **取消**：关闭弹窗，不做任何操作。
+   - 弹窗显示待办名称、循环规则摘要（`qpRuleSummary`）与操作日期（含星期）。
+2. **非循环待办不受影响**：日历/未完成行删除与「全部」视图的系列删除仍走原两按钮确认（删除系列 + 取消），因为一次性待办没有"仅删一天"的语义。
+3. **新增 `qpSkipOccurrence(series, date)`**（`src/core.js`）：为该日期写 `skipped` exception；同时清掉同日期的 completion 记录，避免已完成的某次在「已完成」里残留幽灵行。幂等：重复 skip 同一日期为 no-op。`qpExpandOccurrences` 原本就会跳过 `skipped` 的 exception，无需改动。
+4. **`qpConfirm` 支持 `actions` 数组**（`src/ui-widgets.js`）：`{label, onClick, primary, danger, quiet}` 列表渲染多按钮，每个按钮执行后自动关闭弹窗；旧的 `{confirmText, onConfirm}` 两按钮形态完全不变（回归测试锁定）。
+5. **行删除按钮带日期**：`occurrenceRow` 的 `onDelete` 回调从 `(seriesId)` 改为 `(seriesId, date, title)`，`MainPanel.askDeleteTask` 据此判断走三选还是旧两按钮分支。
+6. `__test__` 导出面新增 `qpConfirm`，供离线验证直接渲染弹窗。
+
+验证：`build.cjs` **18** 项断言全绿；`verify.cjs` **94 PASS / 0 FAIL**，新增 2 项——`qpSkipOccurrence`（只删一日期/规则继续生成/幂等/同日 completion 一并清除/非法日期拒绝）与三选弹窗渲染（三个按钮文案与顺序、点「仅删除当前日期」触发对应动作并自动关闭、旧两按钮形态回归不变）。
+
 ## v0.2.17 — 2026-12-05 · 选中态改浅灰（写入规范）+ 新增「未完成」视图（用户反馈）
 
 1. **日历选中日改为浅灰**：原来用品牌蓝填充（`button-primary-fill`）+ 反白文字，与 Prompt 列表的选中行不一致。现统一为 **`--dsw-alias-interactive-bg-active`（中性浅灰）+ 正常文字色**，与 `PromptsView` 选中行、命令面板当前项同一 token；「今天」仍用品牌色数字圆描边，两者可同时成立。品牌色只保留给主按钮与焦点环。
@@ -222,7 +239,7 @@
    - Tag 由胶囊形改为 Fluent 方形（radius-xs 4px），选中态 Accent 填充。
    - Toast 改浮层语义（`toast-bg` + `elevation-panel`）；模态确认改 `elevation-prominent` + radius-md。
    - 全部颜色严格消费宿主 `--dsw-alias-*` token（新增 card-fill / toast / button-* / scrollbar-hover 等），无 hex / 无自建色板。
-2. **新增 [`DESIGN_SYSTEM.md`](DESIGN_SYSTEM.md)**（仓库根目录，v1.0）：组件尺寸总表、配色 token 表、字号阶梯、圆角/阴影/焦点规范、按钮变体、表单控件、布局响应式、图标规范、变更工作流；**UI 改动优先参考此文档**。
+2. **新增 [`DESIGN_SYSTEM.md`](../DESIGN_SYSTEM.md)**（仓库根目录，v1.0）：组件尺寸总表、配色 token 表、字号阶梯、圆角/阴影/焦点规范、按钮变体、表单控件、布局响应式、图标规范、变更工作流；**UI 改动优先参考此文档**。
 3. 新增 token 全部核对为宿主 **DEFINED**（非臆造）：`card-fill(-hover)`、`button-primary-fill/hover`、`elevated-fill`、`ghost-active-fill`、`interactive-bg-hover-accent/danger`、`toast-bg/label`、`border-l4`、`scrollbar-hover-l1/l2` 等。
 
 ### 验证
@@ -286,7 +303,7 @@
 - 诊断标记从 `window.__DSH_HUB_CLIENT__` 改为 `window.__DSH_QUICKPROMPT__`。
 - `profiles/desktop` 同步：`dependencies` key、`link:` 目标、`dsh.profile.bundles` 末项、
   `node_modules` Junction 目录名；GBK 编码的 `cordis.patch.yml` 未改动（哈希与备份一致）。
-- 改名前后均做了完整备份 `../backups/desktop-profile-20261205-194146/`，脚本见 `tools/rename_to_quickprompt.py`。
+- 改名前后均做了完整备份 `../backups/desktop-profile-20261205-194146/`，脚本见 `../tools/rename_to_quickprompt.py`。
 
 ### 新增 · Host 侧
 - `lib/host-store.js`：`node:fs` 原子持久化（临时文件 + `rename`）、写入串行链、`.bak` 上一版本、
@@ -309,7 +326,7 @@
 ### 契约核验（PHASE 0 最后一项硬阻塞解除）
 - 从 `app.asar` 与同 profile 已运行插件实证：`ctx.storageDomain.open` / `ctx.webServer.register` /
   exact Fetch route / `ctx.remote` 无本机先例 / `ctx.configForms` 只适合偏好 / `shell.overlay` pointer events 规则。
-- 产出 `docs/HOST_PERSISTENCE_CONTRACT.md`；`docs/TECHNICAL_DECISIONS.md` 新增 D17–D22。
+- 产出 `../docs/HOST_PERSISTENCE_CONTRACT.md`；`../docs/TECHNICAL_DECISIONS.md` 新增 D17–D22。
 - 枚举随包 token sheets，确认 148 个 `--dsw-alias-*`，其中
   `--dsw-alias-state-error-primary` 可用于变量占位符高亮 —— 解掉 `DESIGN.md` §8-2 的未验证项。
 
@@ -331,4 +348,4 @@
 
 最小可装载 bundle：一条 `sidebar.panellist` 行 + 同 id 的 `main` keyed 面板，仅验证注册链路。
 两次重启未出现侧栏，排障定位到 Client plugin `inject` 函数形态与直接 register 兜底，
-详见 `docs/PHASE1_LOAD_TEST.md` §9。该版本源码保留在工作区的上一代 bundle 目录中作为历史归档。
+详见 `../docs/PHASE1_LOAD_TEST.md` §9。该版本源码保留在工作区的上一代 bundle 目录中作为历史归档。

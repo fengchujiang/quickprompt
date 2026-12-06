@@ -2,7 +2,7 @@
 
 > **文档定位**：QuickPrompt 插件的**唯一设计规范**。所有 UI 相关的创建、修改、美化、故障修复，**必须先查阅本文档**；颜色、尺寸、字体、按钮、圆角、阴影等设计决策，一律以本文档定义的令牌（token）为准，不得引入字面色值或自造 token。
 >
-> **版本**：v1.3（2026-12-05 · 新增 §3.1 全插件统一选中态、§10.2 未完成视图）
+> **版本**：v1.4（2026-12-06 · 新增 §6.1.1 多选模态；v1.3 · §3.1 统一选中态、§10.2 未完成视图）
 > **依据**：
 > - Fluent 2 设计语言：https://fluent2.microsoft.design/
 > - DSH 宿主主题令牌：随包 `@deepseek-ai/dsh-client-ui-theme/src/styles/`（`base.css` / `corner-shape.css` / `focus.css` / `shadow.css` / `design-platform.css`），已从本机 `app.asar` 只读提取核对，全部 `--dsw-alias-*` 均确认为**官方真实定义**（非臆造）。
@@ -164,6 +164,21 @@
 | **Danger（危险）** | `.qp-btn-danger` | 透明 | 无 | `state-error-primary` | `interactive-bg-hover-danger` | 删除、重置、破坏性确认 |
 
 > 模态确认框的破坏性主操作：`primary` + `danger` 组合 → 填充 `state-error-primary`、文字 `label-on-color`、hover `interactive-bg-hover-danger`。
+
+### 6.1.1 多选模态（三按钮确认）
+
+当一个操作有多种破坏范围可选时（循环待办删除：仅当前日期 / 全部循环日期 / 取消），模态改用 `actions` 数组渲染多按钮，按钮语义分配固定：
+
+| 顺序 | 动作 | 变体 | 理由 |
+|---|---|---|---|
+| 1 | 取消 | Subtle（quiet） | 无副作用，视觉最轻 |
+| 2 | 删除全部循环日期 | Danger | 影响范围最大的破坏性操作 |
+| 3 | 仅删除当前日期 | Primary | 用户最常选的安全路径 |
+
+- 每个按钮执行后**自动关闭弹窗**，调用方不需要额外 dismiss；
+- 按钮区 `flex-wrap: wrap`，窄面板（< 768px）下允许换行，不做横向滚动；
+- 弹窗正文必须给出判断所需的上下文：名称 + 循环规则摘要 + 操作日期（含星期）。
+- 两按钮模态（确认/取消）保持 §6.1 原形态不变；不要为普通确认引入第三个按钮。
 
 ### 6.2 尺寸
 

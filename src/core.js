@@ -851,6 +851,33 @@ function qpCompleteOccurrence(series, date, at) {
 	return true; /* the rule stays active; Today will show the NEXT occurrence */
 }
 
+/* Remove ONE occurrence of a recurring series without touching the rule: write
+ * a skipped exception for that date. Also drops any completion record of the
+ * same date so a "delete this date" on a completed occurrence is consistent.
+ * Returns true when the series changed. Idempotent: skipping an already-skipped
+ * date is a no-op (still returns false). */
+function qpSkipOccurrence(series, date) {
+	if (!series || !/^\d{4}-\d{2}-\d{2}$/.test(date || '')) return false;
+	var changed = false;
+	series.exceptions = series.exceptions || [];
+	var ex = null;
+	for (var i = 0; i < series.exceptions.length; i++) {
+		if (series.exceptions[i].occurrenceDate === date) { ex = series.exceptions[i]; break; }
+	}
+	if (!ex) {
+		ex = { occurrenceDate: date, skipped: true, override: null };
+		series.exceptions.push(ex);
+		changed = true;
+	} else if (!ex.skipped) {
+		ex.skipped = true;
+		changed = true;
+	}
+	var before = (series.completions || []).length;
+	series.completions = (series.completions || []).filter(function (c) { return c.occurrenceDate !== date; });
+	if (series.completions.length !== before) changed = true;
+	return changed;
+}
+
 function qpReopenOccurrence(series, date) {
 	var before = (series.completions || []).length;
 	series.completions = (series.completions || []).filter(function (c) { return c.occurrenceDate !== date; });
@@ -918,6 +945,7 @@ var QP_CORE = {
 	qpWeekdayLabel: qpWeekdayLabel,
 	qpPendingOccurrences: qpPendingOccurrences,
 	qpCompleteOccurrence: qpCompleteOccurrence, qpReopenOccurrence: qpReopenOccurrence,
+	qpSkipOccurrence: qpSkipOccurrence,
 	qpBulkDeleteCompletions: qpBulkDeleteCompletions, qpRestoreCompletions: qpRestoreCompletions
 };
 /* Only expose a CommonJS surface when evaluated OUTSIDE the browser. Inside

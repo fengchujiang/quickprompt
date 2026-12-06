@@ -229,8 +229,8 @@ function TasksView(props) {
 						color: o2.overdue ? QP_C.danger : QP_C.text2
 					}
 				}, (o2.showDate ? o.date.slice(5) + ' ' : '') + (o.dueTime || '—')),
-				qpIconBtn('\u270E', function () { props.onEdit(o.seriesId); }, '编辑待办'),
-				qpIconBtn('\u2715', function () { props.onDelete(o.seriesId); }, '删除待办（含完成历史）', { danger: true })
+			qpIconBtn('\u270E', function () { props.onEdit(o.seriesId); }, '编辑待办'),
+			qpIconBtn('\u2715', function () { props.onDelete(o.seriesId, o.date, o.title); }, '删除待办', { danger: true })
 			)
 		);
 	}
@@ -919,8 +919,33 @@ function MainPanel(props) {
 			}
 		});
 	}
-	function askDeleteTask(id) {
+	function askDeleteTask(id, occurrenceDate, occurrenceTitle) {
 		var t = state.tasks.filter(function (x) { return x.id === id; })[0];
+		var title = occurrenceTitle || (t ? t.title : id);
+		var isRecurring = !!(t && t.rule && t.rule.kind && t.rule.kind !== 'none');
+		if (isRecurring && occurrenceDate) {
+			/* A recurring occurrence was deleted from a dated row (calendar day
+			 * list / pending). Three explicit choices; cancel does nothing. */
+			setConfirm({
+				title: '删除循环待办',
+				message: '「' + title + '」是循环待办（' + qpRuleSummary(t.rule) + '）。\n当前操作日期：' + occurrenceDate + ' ' + qpWeekdayLabel(occurrenceDate) + '。',
+				actions: [
+					{ label: '取消', onClick: function () {}, quiet: true },
+					{ label: '删除全部循环日期', onClick: function () {
+						store.update(function (d) {
+							d.tasks.forEach(function (x) { if (x.id === id) x.deletedAt = qpNow(); });
+						});
+					}, danger: true },
+					{ label: '仅删除当前日期', onClick: function () {
+						store.update(function (d) {
+							var x = d.tasks.filter(function (y) { return y.id === id; })[0];
+							if (x) qpSkipOccurrence(x, occurrenceDate);
+						});
+					}, primary: true }
+				]
+			});
+			return;
+		}
 		setConfirm({
 			title: '删除任务系列', danger: true, confirmText: '删除系列',
 			message: '「' + (t ? t.title : id) + '」及其全部完成历史将被删除，循环规则停止生成。\n若只想清除已完成记录，请到「已完成」使用批量删除。',

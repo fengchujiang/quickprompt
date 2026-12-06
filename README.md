@@ -1,8 +1,8 @@
 # QuickPrompt
 
 DSH 左侧栏主面板插件：Prompt Library、分类管理、仅 `text` 长文本变量、轻量循环任务与 JSON 备份。
-Version `0.2.17` · 目标运行时 DSH Desktop `0.2.2-rc.5` · 纯本地、零外部依赖、离线可构建。
-UI 视觉语言：**Fluent 2**（`https://fluent2.microsoft.design/`），设计规范见仓库根目录 [`DESIGN_SYSTEM.md`](DESIGN_SYSTEM.md) —— **任何 UI 改动优先参考该文档**。
+Version `0.2.18` · 目标运行时 DSH Desktop `0.2.2-rc.5` · 纯本地、零外部依赖、离线可构建。
+UI 视觉语言：**Fluent 2**（`https://fluent2.microsoft.design/`），设计规范见仓库根目录 [`DESIGN_SYSTEM.md`](../DESIGN_SYSTEM.md) —— **任何 UI 改动优先参考该文档**。
 
 ---
 
@@ -14,8 +14,8 @@ UI 视觉语言：**Fluent 2**（`https://fluent2.microsoft.design/`），设计
 | 单页新建表单 | 分类选择 + `+ 新建分类` 内联创建、变量开关（不需要 / 需要变量）、变量设置（单行输入 + 一键复制 `{{变量名}}`）、标题 / 模板、创建，全部一屏完成；空名 / 重名校验；未使用变量与未声明占位符提示（v0.2.3 起表单不再提供描述输入，数据字段保留兼容旧数据） |
 | 变量 | **只有 `type: "text"`**；textarea 自动撑高 3→12 行、实时保留换行与首尾空白、不 trim 不截断；渲染逐段扫描插入（非简单正则替换）；`Copy rendered` / `Copy original` 均保留换行；占位符用宿主语义状态别名高亮 |
 | 分类管理 | 默认「未分类」不可删改；新建 / 改名（空名与重名校验）/ 删除（二次确认，其下 Prompt 归入「未分类」）/ 上移下移；使用计数；列表与全局搜索均按分类筛选 |
-| 待办 | 完成 / 重开、5 个宿主语义色、名称 / 提醒日期 / 提醒时间可改、**日历（左月历 + 右当日明细）/ 未完成 / 全部 / 已完成** 四视图 + 仅循环过滤、批量删除已完成 + 一次撤销 |
-| 循环规则 | `none` / `daily`（每 N 天）/ `weekly`（多选星期 + 每 N 周）/ `monthly`（几号或月末 + 小月钳制或跳过）；发生预览；完成只写一条 completion，规则保持生效；exception 支持单次跳过与覆盖；批量删除只清完成记录 |
+| 待办 | 完成 / 重开、5 个宿主语义色、名称 / 提醒日期 / 提醒时间可改、**日历（左月历 + 右当日明细）/ 未完成 / 全部 / 已完成** 四视图 + 仅循环过滤、批量删除已完成 + 一次撤销、**循环待办删除三选弹窗（仅当前日期 / 全部循环日期 / 取消）** |
+| 循环规则 | `none` / `daily`（每 N 天）/ `weekly`（多选星期 + 每 N 周）/ `monthly`（几号或月末 + 小月钳制或跳过）；发生预览；完成只写一条 completion，规则保持生效；exception 支持单次跳过（「仅删除当前日期」即用此机制）与覆盖；批量删除只清完成记录 |
 | 备份 | `GET /_dsh/quickprompt/export` exact Fetch route 下载 / 复制 JSON；文件选择或粘贴导入；预览条数；合并（默认保留现有）或覆盖（二次确认）；Host 侧独立校验完整 schema 后落盘 |
 | 全局搜索 | `shell.overlay` 命令面板（外层 click-through，内层接管 pointer events）；`Mod+Shift+Comma` 打开、`Esc` 关闭、`↑↓` 选择、`Enter` 打开；Prompts / Tasks / Categories 分组 |
 | 主题 / 响应式 | 跟随宿主 `light` / `dark` / `system`；只用已核验的 `--dsw-alias-*`，无字面色值；按主面板实际宽度（ResizeObserver）在 <768 / <400 降级 |
@@ -46,7 +46,7 @@ MainPanel ── props: JSON state + callbacks ──► Store（apply 闭包）
 - **只读保护**：Host 不可达时插件进入只读模式，任何 `update` 被拒绝，绝不把空状态写回覆盖数据。
 - **主题**：颜色全部来自随包 token sheets 中真实存在的 `--dsw-alias-*`，无 hex / 命名色 / 自建色板。
 
-契约依据与逐条源码证据见 `docs/HOST_PERSISTENCE_CONTRACT.md`。
+契约依据与逐条源码证据见 `../docs/HOST_PERSISTENCE_CONTRACT.md`。
 
 ---
 
@@ -142,7 +142,7 @@ window.__DSH_QUICKPROMPT__ || 'client module not delivered'
 3. **与 `dsh-prompt@0.4.41` 的边界（R1）**：它是「点选模板插入输入框」，QuickPrompt 是「主面板管理」。
    两者可共存，但用户是否感知重复仍待裁定。
 4. **未采用官方封装**：`ctx.storageDomain` / `ctx.remote` / `ctx.configForms` / `ctx.shortcuts`
-   的取舍与证据见 `docs/HOST_PERSISTENCE_CONTRACT.md` §3。
+   的取舍与证据见 `../docs/HOST_PERSISTENCE_CONTRACT.md` §3。
 5. **跨进程写**：`storage-json` 无跨进程写锁；本插件以单进程权威为准，双开 DSH 属平台限制。
 6. **画布文件名**：Ardot 设计稿文件仍沿用历史命名，不影响交付命名（产品名已统一为 QuickPrompt）。
 
@@ -158,4 +158,4 @@ window.__DSH_QUICKPROMPT__ || 'client module not delivered'
 ```
 
 工作区里的上一代 bundle 目录与 `tools/verify_client.js` 保留为历史归档，
-当前 profile 不再引用它们；改名对照见 `tools/rename_to_quickprompt.py`。
+当前 profile 不再引用它们；改名对照见 `../tools/rename_to_quickprompt.py`。

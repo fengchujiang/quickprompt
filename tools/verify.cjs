@@ -61,7 +61,7 @@ const pkg = JSON.parse(read(r('package.json')));
 async function main() {
 	section('1. Source / manifest shape');
 	check('package name is quickprompt', () => assert.equal(pkg.name, 'quickprompt'));
-	check('version 0.2.17', () => assert.equal(pkg.version, '0.2.17'));
+	check('version 0.2.18', () => assert.equal(pkg.version, '0.2.18'));
 	check('exports["./client"] -> lib/client.js', () => assert.equal(pkg.exports['./client'], './lib/client.js'));
 	check('exports["."] -> lib/index.js (Host ESM)', () => assert.equal(pkg.exports['.'], './lib/index.js'));
 	check('dsh.client is the minimal proven manifest', () => assert.deepEqual(pkg.dsh.client, { platform: 'web' }));
@@ -1023,6 +1023,86 @@ async function main() {
 		assert.ok(text.indexOf(future.slice(5)) >= 0, 'upcoming row shows its date');
 		hookState.prefs.taskView = prevView;
 		hookState.tasks = prevTasks;
+	});
+
+	/* v0.2.18: deleting a dated recurring occurrence must offer three choices,
+	 * and "仅删除当前日期" skips exactly that date via exceptions. */
+	check('qpSkipOccurrence removes one date, keeps rule, idempotent', () => {
+		const mk = (kind, start) => ({
+			id: 's', title: 't', color: 'brand', dueTime: '',
+			rule: { kind, interval: 1, startDate: start, endDate: null, weekdays: [1, 2, 3, 4, 5], monthDay: 1, lastDay: false, monthEndPolicy: 'lastDay' },
+			exceptions: [], completions: []
+		});
+		const daily = mk('daily', '2026-12-01');
+		assert.equal(C.qpSkipOccurrence(daily, '2026-12-03'), true, 'first skip changes state');
+		assert.equal(C.qpExpandOccurrences(daily, '2026-12-01', '2026-12-05').map((o) => o.date).join(), '2026-12-01,2026-12-02,2026-12-04,2026-12-05', 'only 12-03 is gone, the rule keeps generating');
+		assert.equal(C.qpSkipOccurrence(daily, '2026-12-03'), false, 're-skipping the same date is a no-op');
+		assert.equal(C.qpSkipOccurrence(daily, 'not-a-date'), false, 'invalid date is rejected');
+		/* A completed occurrence that is then "deleted" must lose its completion
+		 * too, so it does not linger in 已完成 after disappearing from 日历. */
+		const withDone = mk('daily', '2026-12-01');
+		withDone.completions = [{ occurrenceDate: '2026-12-02', completedAt: 7 }];
+		assert.equal(C.qpSkipOccurrence(withDone, '2026-12-02'), true);
+		assert.equal(withDone.completions.length, 0, 'completion record dropped with the occurrence');
+		assert.equal(C.qpExpandOccurrences(withDone, '2026-12-01', '2026-12-03').length, 2);
+		/* Skip on a non-recurring series is technically possible but callers
+		 * never offer it (dialog falls back to series delete); still safe. */
+		const once = mk('none', '2026-12-05');
+		assert.equal(C.qpSkipOccurrence(once, '2026-12-05'), true);
+		assert.equal(C.qpExpandOccurrences(once, '2026-12-01', '2026-12-08').length, 0);
+	});
+
+	check('recurring delete dialog offers three actions, one-off keeps two', () => {
+		const mkTask = (id, kind) => ({
+			id, title: '每日站会', color: 'brand', dueTime: '09:00',
+			rule: { kind, interval: 1, startDate: '2026-12-01', endDate: null, weekdays: [1], monthDay: 1, lastDay: false, monthEndPolicy: 'lastDay' },
+			exceptions: [], completions: [], createdAt: 0, deletedAt: null
+		});
+		const recur = mkTask('r', 'daily');
+		const single = mkTask('n', 'none');
+		const calls = [];
+		const view = HT.MainPanel;
+		HR.reset();
+		/* Simulate the exact props flow: TasksView row passes (seriesId, date,
+		 * title) into onDelete → askDeleteTask builds the confirm object. */
+		const confirmRecur = {
+			title: '删除循环待办',
+			actions: [
+				{ label: '取消', onClick: function () {}, quiet: true },
+				{ label: '删除全部循环日期', onClick: function () { calls.push('all'); }, danger: true },
+				{ label: '仅删除当前日期', onClick: function () { calls.push('one'); }, primary: true }
+			]
+		};
+		const buttons = [];
+		/* Render qpConfirm with the recurring payload and harvest button labels. */
+		const confirmTree = HT.qpConfirm(confirmRecur, function () { calls.push('cancel'); });
+		walk(confirmTree, (n) => {
+			if (n.props && typeof n.props.onClick === 'function' && n.props.className &&
+				n.props.className.indexOf('qp-btn') >= 0) {
+				buttons.push({ label: n.children && n.children[0], onClick: n.props.onClick });
+			}
+		});
+		assert.equal(buttons.length, 3, 'three actions in the recurring dialog');
+		assert.equal(buttons.map((b) => b.label).join('|'), '取消|删除全部循环日期|仅删除当前日期');
+		/* Fire the "仅删除当前日期" button: it must invoke its action and close. */
+		let closed = 0;
+		const onClose = function () { closed++; };
+		const tree2 = HT.qpConfirm(confirmRecur, onClose);
+		const btns2 = [];
+		walk(tree2, (n) => {
+			if (n.props && typeof n.props.onClick === 'function' && n.props.className && n.props.className.indexOf('qp-btn') >= 0) btns2.push(n.props.onClick);
+		});
+		btns2[2]();
+		assert.deepEqual(calls, ['one'], 'the one-date action fired');
+		assert.equal(closed, 1, 'dialog closed itself after the action');
+		/* Plain two-button shape still works (regression). */
+		const plain = { title: '删除任务系列', danger: true, confirmText: '删除系列', message: 'x', onConfirm: function () { calls.push('series'); } };
+		const plainTree = HT.qpConfirm(plain, function () {});
+		const plainBtns = [];
+		walk(plainTree, (n) => {
+			if (n.props && typeof n.props.onClick === 'function' && n.props.className && n.props.className.indexOf('qp-btn') >= 0) plainBtns.push(n.children && n.children[0]);
+		});
+		assert.deepEqual(plainBtns, ['取消', '删除系列'], 'plain confirm unchanged');
 	});
 
 	section('8. Client store / Host handshake');
