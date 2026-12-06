@@ -61,7 +61,7 @@ const pkg = JSON.parse(read(r('package.json')));
 async function main() {
 	section('1. Source / manifest shape');
 	check('package name is quickprompt', () => assert.equal(pkg.name, 'quickprompt'));
-	check('version 0.2.25', () => assert.equal(pkg.version, '0.2.25'));
+	check('version 0.2.26', () => assert.equal(pkg.version, '0.2.26'));
 	check('exports["./client"] -> lib/client.js', () => assert.equal(pkg.exports['./client'], './lib/client.js'));
 	check('exports["."] -> lib/index.js (Host ESM)', () => assert.equal(pkg.exports['.'], './lib/index.js'));
 	check('dsh.client is the minimal proven manifest', () => assert.deepEqual(pkg.dsh.client, { platform: 'web' }));
@@ -854,7 +854,7 @@ async function main() {
 		const s2 = collect(r2.tree);
 		assert.notEqual(s2.areas[0].props.style.color, 'transparent', 'composition text must be visible');
 		assert.equal(s2.backs[0].props.style.visibility, 'hidden', 'backdrop hidden during composition');
-		s2.areas[0].props.onCompositionEnd();
+		s2.areas[0].props.onCompositionEnd({ target: { value, selectionStart: value.length } });
 		const r3 = HR.render(HT.QpTemplateEditor, {
 			value, onChange() {}, placeholder: 'p', opts: {}
 		});
@@ -1191,6 +1191,45 @@ async function main() {
 		assert.deepEqual(created, ['ti'], 'Enter creates the variable without confirmation');
 		assert.equal(value, '{{ti}}');
 		assert.equal(popup(r3.tree), null, 'popup closed after insert');
+	});
+	check('QpTemplateEditor: IME-composed "{{" opens the list after composition ends', () => {
+		/* Reported bug: with a Chinese IME the braces arrive inside a composition
+		 * event, so the change fires while `composing` is true. The old delta-based
+		 * trigger skipped it and never re-checked — the list never opened. */
+		let value = '';
+		const render = () => HR.render(HT.QpTemplateEditor, {
+			value, onChange: (v) => { value = v; }, placeholder: '', opts: {},
+			variables: [{ name: 'name' }], onCreateVariable: () => {}
+		});
+		const popup = (tree) => {
+			let box = null;
+			walk(tree, (n) => { if (n.props && n.props.role === 'listbox') box = n; });
+			return box;
+		};
+		const area = (tree) => {
+			let ta = null;
+			walk(tree, (n) => { if (n.type === 'textarea') ta = n; });
+			return ta;
+		};
+
+		HR.reset();
+		render();
+		const ta0 = area(render().tree);
+		ta0.props.onCompositionStart();
+		ta0.props.onChange({ target: { value: '{{', selectionStart: 2 } });
+		const r1 = render();
+		assert.equal(popup(r1.tree), null, 'no popup while the IME is still composing');
+		area(r1.tree).props.onCompositionEnd({ target: { value: '{{', selectionStart: 2 } });
+		const r2 = render();
+		assert.ok(popup(r2.tree), 'committing "{{" through the IME must open the list');
+		assert.ok(textOf(popup(r2.tree)).indexOf('{{name}}') >= 0, 'existing variable is offered');
+
+		/* A real paste must stay silent. */
+		const ta2 = area(r2.tree);
+		ta2.props.onPaste();
+		ta2.props.onChange({ target: { value: 'text {{na', selectionStart: 9 } });
+		const r3 = render();
+		assert.equal(popup(r3.tree), null, 'pasting text with {{ must not pop the list');
 	});
 	check('CommandPalette: opening / closing does NOT change hook order', () => {
 		HR.reset();

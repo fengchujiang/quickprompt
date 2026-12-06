@@ -1,5 +1,23 @@
 # QuickPrompt · CHANGELOG
 
+## v0.2.26 — 2026-12-06 · 修复中文输入法下 {{ 永不触发（用户反馈）
+
+用户反馈：「有变量也弹不出来，新建时不出现引导行」。排查后确认根因是**触发判定用错了依据**，与变量多少无关：
+
+1. **输入法路径整条失效**：中文输入法打 `{` / `｛` 时，字符是在 **composition 事件内提交**的，`input` 事件到达时 `composing` 仍为 `true`，旧逻辑直接 `return`；而 `compositionend` 之后又没有重新判断——于是无论有没有变量，列表永远不弹。**这是主因。**
+2. **触发改为状态判定**：不再用「本次输入长度差 = 1」这种按键启发式，改为判断「光标是否处在未闭合的 `{{` 之内」（`qpAutocompleteContext`）。打字、删除、移动光标都自然收敛到正确结果。
+3. **组词结束即复检**：`onCompositionEnd` 里用提交后的文本与光标调用 `syncTrigger`，IME 用户提交 `{{` 立刻弹出。
+4. **组词标记改用 ref**：`compositionstart` 与随后同批到达的 `input` 事件可能在同一批次内处理，`useState` 尚未生效；`composingRef` 同步写入，判定不再有竞态。
+5. **粘贴改为显式抑制**：`onPaste` 置 `suppressRef`，跳过该次检测；不再靠长度差猜"是不是粘贴"。
+6. **滚动不再关闭弹窗**：自动撑高会在每次按键后改高度、可能触发 `scroll`，旧实现顺手关掉弹窗，等于"刚弹出就消失"。现在滚动只同步高亮层。
+7. **无匹配时也有反馈**：查询非空但无命中时显示「没有匹配的变量」，不再静默关闭。
+
+验证：`build.cjs` **23** 项断言全绿（第 23 条改为要求 `compositionend` 复检 `syncTrigger` 与 `onPaste` 抑制，移除已废弃的 `wroteOpener` 判定；第 20 条放宽为兼容 `composingRef` 前缀）；`verify.cjs` **107 PASS / 0 FAIL**，新增 1 项「IME-composed `{{` opens the list after composition ends」——组词中不弹、`compositionend` 后弹出且列出已有变量、真正粘贴带 `{{` 的文本仍不弹。
+
+敏感性反向验证：把 `if (composingRef.current) return;` 改成 `if (false) return;` → 该测试立即失败（"no popup while the IME is still composing"）；恢复后全绿。
+
+> 说明：若更新后仍无反应，多半是 DSH 客户端 bundle 仍是旧缓存（revision 依据 mtime/size）。请**完全退出并重启 DSH**，只刷新面板不够。
+
 ## v0.2.25 — 2026-12-06 · 修复输入 {{ 无任何反应（用户反馈）
 
 用户反馈：「在原始模板里输入 `{{` 无法触发新建变量或插入变量」。排查后是**两个原因叠加**，都属于"静默失败"：

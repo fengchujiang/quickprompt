@@ -243,6 +243,10 @@ function QpTemplateEditor(props) {
 	var markerRef = useRef(null);
 	var caretRef = useRef(0);
 	var pendingCaret = useRef(null);
+	var suppressRef = useRef(false);
+	/* Ref, not state: compositionstart and the following input event can land in
+	 * one batch, so the handler must see the flag synchronously. */
+	var composingRef = useRef(false);
 	var [composing, setComposing] = useState(false);
 	var [ac, setAc] = useState(null);
 	/* A safe default keeps the popup visible even before the mirror has been
@@ -303,7 +307,9 @@ function QpTemplateEditor(props) {
 		if (!ta || !back) return;
 		back.scrollTop = ta.scrollTop;
 		back.scrollLeft = ta.scrollLeft;
-		if (ac) setAc(null);
+		/* Deliberately NOT closing the popup here: the auto-height effect resizes
+		 * the field on every keystroke and can emit a scroll event, which would
+		 * kill the popup in the same frame it opened. */
 	}
 
 	function buildRows(query) {
@@ -315,7 +321,19 @@ function QpTemplateEditor(props) {
 		 * prompt) there is nothing to list, so show a one-line hint instead of
 		 * silently doing nothing — that silence is what users read as "broken". */
 		if (!rows.length && !query) rows = [{ hint: true, name: '' }];
+		else if (!rows.length) rows = [{ hint: true, name: '', text: '没有匹配的变量' }];
 		return rows;
+	}
+
+	/* Trigger detection is STATE based, not keystroke-delta based: whether the
+	 * caret sits inside an unclosed "{{" is the only thing that matters. A delta
+	 * heuristic breaks under Chinese IME, where the braces arrive inside a
+	 * composition event and the change fires while `composing` is still true. */
+	function syncTrigger(value, caret) {
+		var ctx = qpAutocompleteContext(value, caret);
+		if (!ctx) { if (ac) setAc(null); return; }
+		if (ac && ac.start === ctx.start && ac.query === ctx.query && ac.caret === ctx.caret) return;
+		setAc({ start: ctx.start, caret: ctx.caret, query: ctx.query, active: 0 });
 	}
 
 	function handleChange(ev) {
@@ -323,19 +341,12 @@ function QpTemplateEditor(props) {
 		var next = el.value;
 		var caret = typeof el.selectionStart === 'number' ? el.selectionStart : next.length;
 		caretRef.current = caret;
-		var prev = String(props.value || '');
-		var delta = next.length - prev.length;
 		props.onChange(next);
-		/* Typing one character opens the popup. A single event that writes
-		 * exactly an opener (IME commit / paste of "{{") counts too, otherwise
-		 * those users would see nothing happen. Anything else — real pastes,
-		 * deletions — must not pop it. */
-		var tail = next.slice(caret - 2, caret);
-		var wroteOpener = (delta === 2 && (tail === '{{' || tail === '\uFF5B\uFF5B'));
-		if (composing || (delta !== 1 && !wroteOpener)) { if (ac) setAc(null); return; }
-		var ctx = qpAutocompleteContext(next, caret);
-		if (!ctx) { if (ac) setAc(null); return; }
-		setAc({ start: ctx.start, caret: ctx.caret, query: ctx.query, active: 0 });
+		/* A real paste must not pop the list; IME input is resolved on
+		 * compositionend, where the committed text is available. */
+		if (suppressRef.current) { suppressRef.current = false; if (ac) setAc(null); return; }
+		if (composingRef.current) return;
+		syncTrigger(next, caret);
 	}
 
 	function choose(row) {
@@ -411,7 +422,7 @@ function QpTemplateEditor(props) {
 			return e('div', {
 				key: 'ac-hint',
 				style: { padding: '6px 8px', fontSize: 11, color: QP_C.text3, lineHeight: 1.6 }
-			}, '输入变量名后按 Enter 新建，例如 {{topic}}');
+			}, row.text || '输入变量名后按 Enter 新建，例如 {{topic}}');
 		}
 		return e('div', {
 			key: 'ac-' + (row.create ? 'new-' : '') + row.name,
@@ -457,8 +468,19 @@ function QpTemplateEditor(props) {
 				if (ac) setAc(null);
 			},
 			onBlur: function () { if (ac) setAc(null); },
-			onCompositionStart: function () { setComposing(true); if (ac) setAc(null); },
-			onCompositionEnd: function () { setComposing(false); },
+			onPaste: function () { suppressRef.current = true; },
+			onCompositionStart: function () { composingRef.current = true; setComposing(true); if (ac) setAc(null); },
+			/* The committed text only exists here, so this is where IME users must
+			 * be re-evaluated — otherwise "{{" typed through an IME never triggers. */
+			onCompositionEnd: function (ev) {
+				composingRef.current = false;
+				setComposing(false);
+				var el = ev.target || {};
+				var text = typeof el.value === 'string' ? el.value : String(props.value || '');
+				var caret = typeof el.selectionStart === 'number' ? el.selectionStart : text.length;
+				caretRef.current = caret;
+				syncTrigger(text, caret);
+			},
 			style: Object.assign({}, shared, o.style || {}, {
 				position: 'relative', zIndex: 1, display: 'block',
 				resize: 'none', minHeight: 64, background: 'transparent',

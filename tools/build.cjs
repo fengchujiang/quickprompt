@@ -106,7 +106,7 @@ const checks = [
 	 * hide the backdrop, otherwise Chinese candidates are invisible. */
 	['template editor highlights in place and survives IME', (() => {
 		const editor = /function QpTemplateEditor\(props\) \{[\s\S]*?props\.value \? qpHightlightTemplate\(props\.value\)/.test(out);
-		const ime = /onCompositionStart:\s*function \(\) \{ setComposing\(true\);/.test(out) &&
+		const ime = /onCompositionStart:\s*function \(\) \{[^}]*setComposing\(true\)/.test(out) &&
 			/visibility:\s*composing \? 'hidden' : 'visible'/.test(out);
 		const formUses = /qpTemplateEditor\(content,/.test(out);
 		const noStalePreview = !/实时预览/.test(out);
@@ -131,11 +131,12 @@ const checks = [
 		const bridge = /var QP_AC = \{ close: null \}/.test(out) && /if \(QP_AC\.close\) \{/.test(out);
 		const create = /onCreateVariable: createVariableFromTemplate/.test(out);
 		const fullwidth = /\\uFF5B\\uFF5B/.test(out);
-		/* "{{" must always react: a hint row when nothing exists yet, and a
-		 * single event that writes the opener (paste / IME) must also open. */
+		/* "{{" must always react: a hint row when nothing exists yet, a state-based
+		 * trigger (works with IME), and paste suppression instead of a delta guess. */
 		const hint = /hint: true, name: ''/.test(out);
-		const pasteOpen = /var wroteOpener = \(delta === 2/.test(out);
-		return detect && keys && bridge && create && fullwidth && hint && pasteOpen;
+		const imeTrigger = /onCompositionEnd: function \(ev\) \{[\s\S]{0,600}?syncTrigger\(text, caret\)/.test(out);
+		const paste = /onPaste: function \(\) \{ suppressRef\.current = true; \}/.test(out);
+		return detect && keys && bridge && create && fullwidth && hint && imeTrigger && paste;
 	})()]
 ];
 let bad = 0;
