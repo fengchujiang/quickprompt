@@ -142,11 +142,12 @@ const checks = [
 	 * NOT an effect on [value]: a stale pending position drags the caret back on
 	 * later edits (reported as "the caret can never reach the end of the text"). */
 	['insert caret is applied by guarded retries', (() => {
-		const helper = /function applyCaret\(at, expectLen\) \{[\s\S]{0,240}?el\.value\.length !== expectLen/.test(out);
+		const gate = /function qpCaretGate\(value, expectLen, at\) \{[\s\S]{0,260}?return len === expectLen \? at : null;/.test(out);
+		const helper = /function applyCaret\(at, expectLen\) \{[\s\S]{0,260}?qpCaretGate\(el\.value, expectLen, at\)/.test(out);
 		const scheduled = /setTimeout\(function \(\) \{ applyCaret\(at, expectLen\); \}, 0\)/.test(out) &&
 			/setTimeout\(function \(\) \{ applyCaret\(at, expectLen\); \}, 60\)/.test(out);
 		const noEffectRestore = !/useEffect\(function \(\) \{[\s\S]{0,200}?setSelectionRange/.test(out);
-		return helper && scheduled && noEffectRestore;
+		return gate && helper && scheduled && noEffectRestore;
 	})()]
 ];
 let bad = 0;

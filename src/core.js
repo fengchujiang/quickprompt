@@ -466,6 +466,17 @@ function qpRemoveVariableOccurrences(content, name) {
 	return { content: out, count: count };
 }
 
+/* Decide whether a pending caret position may still be applied.
+ * A scheduled caret restore must never win a race against typing: it is only
+ * valid while the textarea still holds exactly the value it was computed for.
+ * Returns the offset to apply, or null when the restore must be dropped. */
+function qpCaretGate(value, expectLen, at) {
+	if (typeof at !== 'number' || at < 0) return null;
+	if (typeof expectLen !== 'number') return at;
+	var len = typeof value === 'string' ? value.length : -1;
+	return len === expectLen ? at : null;
+}
+
 /* ---------------------------------------------------------------------------
  * Variable autocomplete in the template editor.
  * All scanning is pure so the trigger rules are unit-testable without a DOM.
@@ -1037,6 +1048,7 @@ var QP_CORE = {
 	qpUnusedVariables: qpUnusedVariables, qpUndeclaredPlaceholders: qpUndeclaredPlaceholders,
 	qpRenameVariableOccurrences: qpRenameVariableOccurrences,
 	qpRemoveVariableOccurrences: qpRemoveVariableOccurrences,
+	qpCaretGate: qpCaretGate,
 	qpAutocompleteContext: qpAutocompleteContext,
 	qpApplyVariableInsert: qpApplyVariableInsert,
 	qpVariableMatches: qpVariableMatches,

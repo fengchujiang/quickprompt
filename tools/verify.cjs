@@ -61,7 +61,7 @@ const pkg = JSON.parse(read(r('package.json')));
 async function main() {
 	section('1. Source / manifest shape');
 	check('package name is quickprompt', () => assert.equal(pkg.name, 'quickprompt'));
-	check('version 0.2.27', () => assert.equal(pkg.version, '0.2.27'));
+	check('version 0.2.28', () => assert.equal(pkg.version, '0.2.28'));
 	check('exports["./client"] -> lib/client.js', () => assert.equal(pkg.exports['./client'], './lib/client.js'));
 	check('exports["."] -> lib/index.js (Host ESM)', () => assert.equal(pkg.exports['.'], './lib/index.js'));
 	check('dsh.client is the minimal proven manifest', () => assert.deepEqual(pkg.dsh.client, { platform: 'web' }));
@@ -1230,6 +1230,143 @@ async function main() {
 		ta2.props.onChange({ target: { value: 'text {{na', selectionStart: 9 } });
 		const r3 = render();
 		assert.equal(popup(r3.tree), null, 'pasting text with {{ must not pop the list');
+	});
+	/* ----------------------------------------------------------------------
+	 * v0.2.28 regression batch: interaction details that users hit immediately.
+	 * -------------------------------------------------------------------- */
+	check('qpCaretGate: a scheduled caret never wins a race against typing', () => {
+		assert.equal(C.qpCaretGate('{{name}}', 8, 8), 8, 'unchanged value applies the caret');
+		assert.equal(C.qpCaretGate('{{name}}x', 8, 8), null, 'user typed in between -> drop');
+		assert.equal(C.qpCaretGate('ab', 8, 8), null, 'shorter value -> drop');
+		assert.equal(C.qpCaretGate('ab', undefined, 2), 2, 'no expectation -> apply as-is');
+		assert.equal(C.qpCaretGate('ab', 2, -1), null, 'negative offset is invalid');
+		assert.equal(C.qpCaretGate('ab', 2, null), null);
+	});
+
+	check('qpVariableMatches: case-insensitive, capped, create respects exact match', () => {
+		const vars = [{ name: 'Name' }, { name: 'count' }];
+		const lower = C.qpVariableMatches(vars, 'na', 8);
+		assert.equal(lower[0].name, 'Name', 'match is case-insensitive');
+		assert.equal(lower[1].create, true);
+		/* "NAME" equals Name ignoring case -> no duplicate-create row. */
+		const upper = C.qpVariableMatches(vars, 'NAME', 8);
+		assert.equal(upper.length, 1);
+		assert.equal(upper[0].create, false);
+		/* Cap keeps the popup shallow. */
+		const many = [];
+		for (let i = 0; i < 12; i++) many.push({ name: 'v' + i });
+		assert.equal(C.qpVariableMatches(many, 'v', 8).length, 8);
+	});
+
+	check('QpTemplateEditor: "}}" dismisses, Tab inserts, arrows wrap', () => {
+		let value = '';
+		const render = () => HR.render(HT.QpTemplateEditor, {
+			value, onChange: (v) => { value = v; }, placeholder: '', opts: {},
+			variables: [{ name: 'name' }, { name: 'count' }], onCreateVariable: () => {}
+		});
+		const popup = (tree) => {
+			let box = null;
+			walk(tree, (n) => { if (n.props && n.props.role === 'listbox') box = n; });
+			return box;
+		};
+		const area = (tree) => {
+			let ta = null;
+			walk(tree, (n) => { if (n.type === 'textarea') ta = n; });
+			return ta;
+		};
+		const typeInto = (tree, next) => area(tree).props.onChange({
+			target: { value: next, selectionStart: next.length }
+		});
+		const press = (tree, key) => area(tree).props.onKeyDown({
+			key, target: { selectionStart: value.length },
+			preventDefault() {}, stopPropagation() {}
+		});
+
+		HR.reset();
+		render();
+		typeInto(render().tree, '{');
+		typeInto(render().tree, '{{');
+		assert.ok(popup(render().tree), 'open');
+		/* Typing the closing braces must dismiss without inserting anything. */
+		typeInto(render().tree, '{{n');
+		typeInto(render().tree, '{{n}');
+		typeInto(render().tree, '{{n}}');
+		assert.equal(popup(render().tree), null, 'closing braces dismiss the list');
+		assert.equal(value, '{{n}}');
+
+		/* Reopen and insert with Tab; ArrowUp wraps to the last item. */
+		typeInto(render().tree, '{{n}}{{');
+		const r = render();
+		assert.ok(popup(r.tree));
+		press(r.tree, 'ArrowUp');
+		const r2 = render();
+		press(r2.tree, 'Tab');
+		const r3 = render();
+		assert.equal(value, '{{n}}{{count}}', 'ArrowUp wrapped to the last item, Tab inserted it');
+		assert.equal(popup(r3.tree), null);
+	});
+
+	check('QpTemplateEditor: no-match query shows a hint instead of silence', () => {
+		let value = '';
+		const render = () => HR.render(HT.QpTemplateEditor, {
+			value, onChange: (v) => { value = v; }, placeholder: '', opts: {},
+			variables: [{ name: 'name' }], onCreateVariable: null
+		});
+		const area = (tree) => {
+			let ta = null;
+			walk(tree, (n) => { if (n.type === 'textarea') ta = n; });
+			return ta;
+		};
+		const popupText = (tree) => {
+			let box = null;
+			walk(tree, (n) => { if (n.props && n.props.role === 'listbox') box = n; });
+			return box ? textOf(box) : '';
+		};
+		const typeInto = (tree, next) => area(tree).props.onChange({
+			target: { value: next, selectionStart: next.length }
+		});
+
+		HR.reset();
+		render();
+		typeInto(render().tree, '{');
+		typeInto(render().tree, '{{');
+		typeInto(render().tree, '{{z');
+		typeInto(render().tree, '{{zz');
+		const text = popupText(render().tree);
+		assert.ok(text.indexOf('没有匹配的变量') >= 0, 'zero-match query explains itself');
+	});
+
+	check('rename/delete helpers leave full-width tokens and CRLF untouched', () => {
+		/* The {{name}} grammar is half-width only; full-width braces are a typing
+		 * convenience that gets normalised on insert, so helpers must not touch
+		 * text they do not own. */
+		const wide = '\uFF5B\uFF5Bname\uFF5D\uFF5D';
+		assert.equal(C.qpRenameVariableOccurrences(wide, 'name', 'x').count, 0);
+		assert.equal(C.qpRemoveVariableOccurrences(wide, 'name').count, 0);
+		/* CRLF survives both helpers byte for byte. */
+		const crlf = 'a\r\n{{name}}\r\nb';
+		assert.equal(C.qpRenameVariableOccurrences(crlf, 'name', 'x').content, 'a\r\n{{x}}\r\nb');
+		assert.equal(C.qpRemoveVariableOccurrences(crlf, 'name').content, 'a\r\n\r\nb');
+	});
+
+	check('skipping a completed occurrence removes it from both views', () => {
+		const series = {
+			id: 's1', title: 't', color: 'brand', dueTime: '',
+			rule: { kind: 'daily', interval: 1, startDate: '2026-12-01', endDate: null, weekdays: [], monthDay: 1, lastDay: false, monthEndPolicy: 'lastDay' },
+			exceptions: [],
+			completions: [
+				{ occurrenceDate: '2026-12-01', completedAt: 4 },
+				{ occurrenceDate: '2026-12-02', completedAt: 5 }
+			]
+		};
+		assert.equal(C.qpSkipOccurrence(series, '2026-12-02'), true);
+		const occ = C.qpExpandOccurrences(series, '2026-12-01', '2026-12-03');
+		assert.equal(occ.length, 2, 'the skipped date is gone from the calendar');
+		assert.equal(occ.filter((o) => o.completed).length, 1, 'its completion is gone, the other stays');
+		/* 未完成 must advance to the next open date, not stay stuck. */
+		const pending = C.qpPendingOccurrences([series], '2026-12-03');
+		assert.equal(pending.length, 1);
+		assert.equal(pending[0].date, '2026-12-03');
 	});
 	check('CommandPalette: opening / closing does NOT change hook order', () => {
 		HR.reset();

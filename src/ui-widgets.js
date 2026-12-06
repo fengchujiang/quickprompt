@@ -275,8 +275,9 @@ function QpTemplateEditor(props) {
 	function applyCaret(at, expectLen) {
 		var el = taRef.current;
 		if (!el) return;
-		if (typeof expectLen === 'number' && el.value.length !== expectLen) return;
-		try { el.setSelectionRange(at, at); } catch (err) {}
+		var target = qpCaretGate(el.value, expectLen, at);
+		if (target === null) return;
+		try { el.setSelectionRange(target, target); } catch (err) {}
 	}
 
 	/* Let the panel-level Escape handler close the popup: window capture runs
@@ -441,6 +442,7 @@ function QpTemplateEditor(props) {
 		return e('div', {
 			key: 'ac-' + (row.create ? 'new-' : '') + row.name,
 			role: 'option', 'aria-selected': i === ac.active ? 'true' : 'false',
+			title: '{{' + row.name + '}}',
 			onMouseDown: function (ev) { ev.preventDefault(); choose(row); },
 			onMouseEnter: function () { if (i !== ac.active) setAc(Object.assign({}, ac, { active: i })); },
 			style: {
@@ -450,7 +452,7 @@ function QpTemplateEditor(props) {
 				fontSize: 12, color: QP_C.text
 			}
 		},
-			e('code', { style: { fontSize: 11, color: QP_C.placeholder, background: 'transparent' } }, '{{' + row.name + '}}'),
+			e('code', { style: { fontSize: 11, color: QP_C.placeholder, background: 'transparent', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 168 } }, '{{' + row.name + '}}'),
 			e('span', { style: { flex: 1 } }),
 			e('span', { style: { fontSize: 10, color: row.create ? QP_C.brand : QP_C.text3, whiteSpace: 'nowrap' } },
 				row.create ? '新建变量 ↵' : '变量')
