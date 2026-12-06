@@ -245,10 +245,12 @@ function QpTemplateEditor(props) {
 	var pendingCaret = useRef(null);
 	var [composing, setComposing] = useState(false);
 	var [ac, setAc] = useState(null);
-	var [pos, setPos] = useState({ top: 0, left: 0 });
+	/* A safe default keeps the popup visible even before the mirror has been
+	 * measured (first paint / detached layout). */
+	var [pos, setPos] = useState({ top: 34, left: 12 });
 
 	var variables = props.variables || [];
-	var items = ac ? qpVariableMatches(variables, ac.query, 8) : [];
+	var items = ac ? buildRows(ac.query) : [];
 
 	/* Grow with the content, same 3..maxRows rule as QpTextarea. */
 	useEffect(function () {
@@ -304,11 +306,15 @@ function QpTemplateEditor(props) {
 		if (ac) setAc(null);
 	}
 
-	function availableRows(query) {
+	function buildRows(query) {
 		var rows = qpVariableMatches(variables, query, 8);
 		if (typeof props.onCreateVariable !== 'function') {
 			rows = rows.filter(function (r) { return !r.create; });
 		}
+		/* "{{" must always give feedback: with no variables yet (a brand-new
+		 * prompt) there is nothing to list, so show a one-line hint instead of
+		 * silently doing nothing — that silence is what users read as "broken". */
+		if (!rows.length && !query) rows = [{ hint: true, name: '' }];
 		return rows;
 	}
 
@@ -317,20 +323,23 @@ function QpTemplateEditor(props) {
 		var next = el.value;
 		var caret = typeof el.selectionStart === 'number' ? el.selectionStart : next.length;
 		caretRef.current = caret;
-		var delta = next.length - String(props.value || '').length;
+		var prev = String(props.value || '');
+		var delta = next.length - prev.length;
 		props.onChange(next);
-		/* Only single-character typing opens the popup: paste, IME and deletes
-		 * must never pop it. */
-		if (composing || delta !== 1) { if (ac) setAc(null); return; }
+		/* Typing one character opens the popup. A single event that writes
+		 * exactly an opener (IME commit / paste of "{{") counts too, otherwise
+		 * those users would see nothing happen. Anything else — real pastes,
+		 * deletions — must not pop it. */
+		var tail = next.slice(caret - 2, caret);
+		var wroteOpener = (delta === 2 && (tail === '{{' || tail === '\uFF5B\uFF5B'));
+		if (composing || (delta !== 1 && !wroteOpener)) { if (ac) setAc(null); return; }
 		var ctx = qpAutocompleteContext(next, caret);
 		if (!ctx) { if (ac) setAc(null); return; }
-		var rows = availableRows(ctx.query);
-		if (!rows.length) { if (ac) setAc(null); return; }
 		setAc({ start: ctx.start, caret: ctx.caret, query: ctx.query, active: 0 });
 	}
 
 	function choose(row) {
-		if (!row || !ac) return;
+		if (!row || row.hint || !ac) return;
 		var caret = caretRef.current;
 		var applied = qpApplyVariableInsert(props.value, caret, ac, row.name);
 		if (row.create && typeof props.onCreateVariable === 'function') props.onCreateVariable(row.name);
@@ -350,8 +359,11 @@ function QpTemplateEditor(props) {
 			return;
 		}
 		if (ev.key === 'Enter' || ev.key === 'Tab') {
+			var current = items[Math.max(0, Math.min(n - 1, ac.active))];
+			/* A hint row is not selectable: let Enter behave normally. */
+			if (current && current.hint) { setAc(null); return; }
 			ev.preventDefault();
-			choose(items[Math.max(0, Math.min(n - 1, ac.active))]);
+			choose(current);
 			return;
 		}
 		if (ev.key === 'Escape') {
@@ -395,6 +407,12 @@ function QpTemplateEditor(props) {
 			boxShadow: 'var(--dsw-elevation-panel)'
 		}
 	}, items.map(function (row, i) {
+		if (row.hint) {
+			return e('div', {
+				key: 'ac-hint',
+				style: { padding: '6px 8px', fontSize: 11, color: QP_C.text3, lineHeight: 1.6 }
+			}, '输入变量名后按 Enter 新建，例如 {{topic}}');
+		}
 		return e('div', {
 			key: 'ac-' + (row.create ? 'new-' : '') + row.name,
 			role: 'option', 'aria-selected': i === ac.active ? 'true' : 'false',

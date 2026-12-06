@@ -131,7 +131,11 @@ const checks = [
 		const bridge = /var QP_AC = \{ close: null \}/.test(out) && /if \(QP_AC\.close\) \{/.test(out);
 		const create = /onCreateVariable: createVariableFromTemplate/.test(out);
 		const fullwidth = /\\uFF5B\\uFF5B/.test(out);
-		return detect && keys && bridge && create && fullwidth;
+		/* "{{" must always react: a hint row when nothing exists yet, and a
+		 * single event that writes the opener (paste / IME) must also open. */
+		const hint = /hint: true, name: ''/.test(out);
+		const pasteOpen = /var wroteOpener = \(delta === 2/.test(out);
+		return detect && keys && bridge && create && fullwidth && hint && pasteOpen;
 	})()]
 ];
 let bad = 0;

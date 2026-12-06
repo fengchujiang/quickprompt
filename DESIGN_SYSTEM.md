@@ -355,10 +355,12 @@
 
 | 项 | 规格 |
 |---|---|
-| 触发 | 仅**单字符输入**触发；已闭合、含换行/空白、距开括号 > 60 字符、粘贴、IME 组词均不触发 |
+| 触发 | 单字符输入触发；**一次事件写入完整开括号（粘贴 / 输入法提交）也触发**；已闭合、含换行/空白、距开括号 > 60 字符、IME 组词、真正的多字符粘贴均不触发 |
+| 空列表 | 没有任何变量时**必须仍然弹出**，显示一行引导「输入变量名后按 Enter 新建，例如 {{topic}}」——静默无反应会被读成功能坏了 |
 | 锚点 | **跟随光标**：用同字体度量的隐藏镜像测出光标 `offsetTop/offsetLeft`，减 `scrollTop`；右侧越界左移，下方 < 204px 翻到光标行上方 |
 | 容器 | `position:absolute`、`z-index 45`、`min-width 200 / max-width 260`、`max-height 200` 内滚动、`padding 4`、`radius sm`、`layer-1` 底、`0.5px border-l2`、`elevation-panel` |
 | 列表项 | `padding 6px 8px`、`radius xs`、`12px`；左侧 `{{name}}` 用 `state-error-primary`（与模板内标红一致）；右侧说明 `10px`：已有变量 `text3`「变量」，新建项 `brand`「新建变量 ↵」 |
+| 引导行 | 无变量时唯一的行：`11px`、`text3`、不可选（Enter 交还默认行为） |
 | 选中态 | `interactive-bg-active`（与 §3.1 全局选中态同一 token，不用品牌色填充） |
 | 键盘 | `↑ ↓` 循环移动、`Enter`/`Tab` 选中（必须 `preventDefault`）、`Esc` 仅关闭下拉 |
 | 鼠标 | 列表项用 `onMouseDown` + `preventDefault`，防止 textarea 失焦与光标丢失 |

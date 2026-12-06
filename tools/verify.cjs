@@ -61,7 +61,7 @@ const pkg = JSON.parse(read(r('package.json')));
 async function main() {
 	section('1. Source / manifest shape');
 	check('package name is quickprompt', () => assert.equal(pkg.name, 'quickprompt'));
-	check('version 0.2.24', () => assert.equal(pkg.version, '0.2.24'));
+	check('version 0.2.25', () => assert.equal(pkg.version, '0.2.25'));
 	check('exports["./client"] -> lib/client.js', () => assert.equal(pkg.exports['./client'], './lib/client.js'));
 	check('exports["."] -> lib/index.js (Host ESM)', () => assert.equal(pkg.exports['.'], './lib/index.js'));
 	check('dsh.client is the minimal proven manifest', () => assert.deepEqual(pkg.dsh.client, { platform: 'web' }));
@@ -1140,6 +1140,57 @@ async function main() {
 		const r5 = render();
 		assert.equal(popup(r5.tree), null, 'Esc closes the popup');
 		assert.equal(value, '{{co}}{{n', 'Esc must not modify the text');
+	});
+	check('QpTemplateEditor: "{{" always reacts, even with zero variables', () => {
+		/* Reported bug: on a brand-new prompt there are no variables yet, so the
+		 * candidate list was empty and the code stayed silent — indistinguishable
+		 * from a broken trigger. The popup must open and explain what to do. */
+		let value = '';
+		const created = [];
+		const render = () => HR.render(HT.QpTemplateEditor, {
+			value, onChange: (v) => { value = v; }, placeholder: '', opts: {},
+			variables: [],
+			onCreateVariable: (n) => { created.push(n); }
+		});
+		const popup = (tree) => {
+			let box = null;
+			walk(tree, (n) => { if (n.props && n.props.role === 'listbox') box = n; });
+			return box;
+		};
+		const area = (tree) => {
+			let ta = null;
+			walk(tree, (n) => { if (n.type === 'textarea') ta = n; });
+			return ta;
+		};
+		const typeInto = (tree, next) => area(tree).props.onChange({
+			target: { value: next, selectionStart: next.length }
+		});
+
+		HR.reset();
+		render();
+		/* One event writing both braces (paste / IME commit) must also open. */
+		area(render().tree).props.onChange({ target: { value: '{{', selectionStart: 2 } });
+		const r1 = render();
+		assert.ok(popup(r1.tree), 'popup must open for "{{" with an empty variable list');
+		assert.ok(textOf(popup(r1.tree)).indexOf('输入变量名') >= 0, 'a hint row explains the next step');
+
+		/* Typing a name turns the hint into a create row. */
+		typeInto(r1.tree, '{{t');
+		typeInto(render().tree, '{{ti');
+		const r2 = render();
+		const box = popup(r2.tree);
+		assert.ok(box, 'popup stays open while typing a name');
+		assert.ok(textOf(box).indexOf('{{ti}}') >= 0, 'create row mirrors the typed name');
+		assert.ok(textOf(box).indexOf('新建变量') >= 0);
+
+		area(r2.tree).props.onKeyDown({
+			key: 'Enter', target: { selectionStart: value.length },
+			preventDefault() {}, stopPropagation() {}
+		});
+		const r3 = render();
+		assert.deepEqual(created, ['ti'], 'Enter creates the variable without confirmation');
+		assert.equal(value, '{{ti}}');
+		assert.equal(popup(r3.tree), null, 'popup closed after insert');
 	});
 	check('CommandPalette: opening / closing does NOT change hook order', () => {
 		HR.reset();
