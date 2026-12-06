@@ -2,7 +2,7 @@
 
 > **文档定位**：QuickPrompt 插件的**唯一设计规范**。所有 UI 相关的创建、修改、美化、故障修复，**必须先查阅本文档**；颜色、尺寸、字体、按钮、圆角、阴影等设计决策，一律以本文档定义的令牌（token）为准，不得引入字面色值或自造 token。
 >
-> **版本**：v1.7（2026-12-06 · 新增 §10.4 变量自动补全；v1.6 · §10.3 就地标红 + 输入法红线；v1.5 · 实时预览；v1.4 · §6.1.1 多选模态；v1.3 · §3.1 统一选中态、§10.2 未完成视图）
+> **版本**：v1.8（2026-12-06 · §10.3 改为单层纯文本编辑器，编辑态不再上色；v1.7 · §10.4 变量自动补全；v1.6 · 就地标红；v1.5 · 实时预览；v1.4 · §6.1.1 多选模态；v1.3 · §3.1 统一选中态、§10.2 未完成视图）
 > **依据**：
 > - Fluent 2 设计语言：https://fluent2.microsoft.design/
 > - DSH 宿主主题令牌：随包 `@deepseek-ai/dsh-client-ui-theme/src/styles/`（`base.css` / `corner-shape.css` / `focus.css` / `shadow.css` / `design-platform.css`），已从本机 `app.asar` 只读提取核对，全部 `--dsw-alias-*` 均确认为**官方真实定义**（非臆造）。
@@ -330,28 +330,28 @@
 
 > **实现约束**：语义由 `qpPendingOccurrences(tasks, today)`（`src/core.js`）提供，回看 60 天让逾期项浮现、前看 366 天保证总能取到下一条，并有单元测试锁定「一行一系列 / 逾期优先 / 完成后推进」。
 
-### 10.3 模板编辑器：变量就地标红（新建 / 编辑 Prompt）
+### 10.3 模板编辑器：**单层纯文本**（新建 / 编辑 Prompt）
 
-`<textarea>` 只能整块一种颜色，**无法给 `{{变量}}` 单独上色**。因此模板编辑器是**两层叠加**：底层镜像负责上色，上层 textarea 负责输入。
+> **结论先行**：编辑状态下**不给变量上色**。模板框就是一个普通 `<textarea>`，文字是正常颜色。这是为了让光标永远正确。
 
-| 层 | 规格 |
+**为什么放弃上色**：`<textarea>` 只能整块一种颜色，想给 `{{变量}}` 单独上色，业界做法是「文字透明 + 背后垫一层彩色副本」。这条路线被实测否决：`<textarea>` 与 `div` 的字形度量在字重、缩放、中英文混排（尤其全角标点）下**无法保证逐像素一致**，偏差虽小但恒定存在，表现为「光标永远偏半格 / 到不了最右」。前后四轮收紧（去内边距、钉死字重字距、修正高度、归一换行）都只是把偏差压小，没有消除。
+
+**正确性只能来自"同一层"**：光标必须由浏览器画在它所归属的字形旁边。因此编辑器只保留一层——textarea 自己。
+
+| 项 | 规格 |
 |---|---|
-| 容器 | `position: relative`，宽度 100% |
-| 底层镜像 | `position: absolute; inset: 0; z-index: 0; overflow: hidden; pointer-events: none`；`aria-hidden`；背景 `bg-base`、边框 `border-l2`；文字 `label-primary`；内容由 `qpHightlightTemplate()` 渲染，`{{变量}}` 用 `.qp-ph`（`state-error-primary` 文字 + `bg-layer-2` 底） |
-| 上层 textarea | `position: relative; z-index: 1; background: transparent`；**文字 `color: label-primary`（必须可见）**；`caret-color: label-primary`；边框 `border-l2` |
-| 两层共用 | `font-size 12px`、`line-height 20px`、`padding 8px 12px`、`border-width 1px`、`border-radius sm`、`white-space: pre-wrap`、`word-break: break-word`、`box-sizing: border-box`、**`overflow: auto` + 同款 8px 滚动条**、**显式 `font-weight/font-style/font-variant/letter-spacing/word-spacing/text-transform/text-indent/tab-size/direction`** —— 任何一项不一致都会导致文字与高亮错位 |
-| 高度 | `行数 × 20 + 18`（上下 padding 16 + 上下边框 2）。写 `+14` 会让编辑框永远溢出 4px、永远挂着 8px 滚动条，而背景层没有 → 可用宽度差约一个字符，光标与红字必然错开 |
-| 换行 | 渲染与插入一律使用 `qpNormalizeNewlines(value)`：`<textarea>` 的 `.value` 只返回 LF，存储值若含 CRLF，索引会按行数错位 |
-| **变量标记（不是红字）** | 编辑器里的变量用 `.qp-ph-flat` 标示：`padding:0`（零宽度）+ `bg-layer-2` 底 + **红色下划线（`box-shadow: inset 0 -2px 0 state-error-primary`）** + `color: inherit`。文字颜色不变 |
-| **禁止「透明文字 + 彩色副本」** | 早期实现让 textarea 文字透明、由背景层绘制红字。实测两层度量无法保证一致（textarea 内部排版与 `div` 不同，中文全角标点尤其明显），偏差虽小但**恒定存在**，会表现为「光标永远偏半格」。任何方案都必须让**光标落在文字所在的同一层**；需要彩色字形时应改用单层可编辑容器，不得再叠加彩色副本 |
-| 滚动 | textarea `onScroll` 同步 `scrollTop/scrollLeft` 给底层；`maxRows` 12 行后滚动 |
-| 自动撑高 | 与 `QpTextarea` 相同：3 → 12 行，`height = 行数 × 20 + 14` |
+| 结构 | 容器 `position: relative` → 隐藏镜像（仅供测量光标，见 §10.4）+ `<textarea>` + 下拉层。**没有高亮背景层** |
+| textarea | `font-size 12px`、`line-height 20px`、`padding 8px 12px`、`border 1px border-l2`、`radius sm`、`resize: none`、**`color: label-primary`、`caret-color: label-primary`、`background: bg-base`** |
+| 高度 | `行数 × 20 + 18`（上下 padding 16 + 上下边框 2），3 → 12 行。`+14` 会永远溢出 4px、永远挂滚动条 |
+| 换行 | 渲染与插入一律 `qpNormalizeNewlines(value)`：`<textarea>.value` 只返回 LF，存储值含 CRLF 会按行数错位 |
+| 变量反馈 | 模板下方一行 `11px/text3`：「检测到的占位符：…」，若有占位符没有同名变量则追加「· 缺少同名变量：…」。这是编辑态唯一的实时反馈 |
+| 详情页 | 只读 `<pre>`，**仍然红字 + 浅底**（`.qp-ph`：`state-error-primary` 文字 + `bg-layer-2` 底）。那里没有光标，不存在对齐问题 |
 
-**中文输入法红线（必守）**：`compositionstart` 时把 textarea 文字切回 `label-primary` 并隐藏底层镜像；`compositionend` 恢复透明文字与镜像。否则候选字透明，用户组词时看不见自己在打什么——这是该技巧能在中文产品落地的唯一前提，任何重写都必须保留这一对事件。
-
-> 其它约束：`QpTemplateEditor` 的 hooks（`useRef` ×2 / `useState` composing / `useEffect` 撑高）必须留在组件内部，调用方用 `qpTemplateEditor()` 生成**元素**而非直接调用，否则 hook 数量随渲染路径变化会白屏（见 §12 红线）。
+> **红线（强制）**：禁止在编辑器里恢复「透明文字 + 彩色副本」或任何形式的字形重绘。要彩色字形，只能换成单层可编辑容器（`contentEditable`），并且必须自己承担输入法、粘贴、撤销的全部实现——不得再用 CSS 叠加。
 >
-> 已知取舍：非组词状态下选中文本时看不到字（文字透明），仅见选区底色。接受该取舍以换取"红色变量直接显示在模板里"。
+> **红线（强制）**：编辑器内不得出现 `color: 'transparent'`。文字一旦透明，光标就不再与字形同层，视觉偏移必然复现。
+>
+> 组件约束不变：`QpTemplateEditor` 的 hooks 必须留在组件内部，调用方用 `qpTemplateEditor()` 生成**元素**而不要直接调用函数（否则 hook 数量随渲染路径变化会白屏，见 §12）。
 
 ### 10.4 变量自动补全（模板编辑器）
 
@@ -363,7 +363,7 @@
 | 空列表 | 没有任何变量时**必须仍然弹出**，显示一行引导「输入变量名后按 Enter 新建，例如 {{topic}}」——静默无反应会被读成功能坏了 |
 | 锚点 | **跟随光标**：用同字体度量的隐藏镜像测出光标 `offsetTop/offsetLeft`，减 `scrollTop`；右侧越界左移，下方 < 204px 翻到光标行上方 |
 | 容器 | `position:absolute`、`z-index 45`、`min-width 200 / max-width 260`、`max-height 200` 内滚动、`padding 4`、`radius sm`、`layer-1` 底、`0.5px border-l2`、`elevation-panel` |
-| 列表项 | `padding 6px 8px`、`radius xs`、`12px`；左侧 `{{name}}` 用 `state-error-primary`（与模板内标红一致）；右侧说明 `10px`：已有变量 `text3`「变量」，新建项 `brand`「新建变量 ↵」 |
+| 列表项 | `padding 6px 8px`、`radius xs`、`12px`；右侧说明 `10px`：已有变量 `text3`「变量」，新建项 `brand`「新建变量 ↵」；长名 `max-width 168px` + 省略号 + `title` 悬停可见全名 |
 | 引导行 | 无变量时唯一的行：`11px`、`text3`、不可选（Enter 交还默认行为） |
 | 选中态 | `interactive-bg-active`（与 §3.1 全局选中态同一 token，不用品牌色填充） |
 | 键盘 | `↑ ↓` 循环移动、`Enter`/`Tab` 选中（必须 `preventDefault`）、`Esc` 仅关闭下拉 |

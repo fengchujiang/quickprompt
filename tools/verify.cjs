@@ -61,7 +61,7 @@ const pkg = JSON.parse(read(r('package.json')));
 async function main() {
 	section('1. Source / manifest shape');
 	check('package name is quickprompt', () => assert.equal(pkg.name, 'quickprompt'));
-	check('version 0.2.31', () => assert.equal(pkg.version, '0.2.31'));
+	check('version 0.2.32', () => assert.equal(pkg.version, '0.2.32'));
 	check('exports["./client"] -> lib/client.js', () => assert.equal(pkg.exports['./client'], './lib/client.js'));
 	check('exports["."] -> lib/index.js (Host ESM)', () => assert.equal(pkg.exports['.'], './lib/index.js'));
 	check('dsh.client is the minimal proven manifest', () => assert.deepEqual(pkg.dsh.client, { platform: 'web' }));
@@ -818,62 +818,47 @@ async function main() {
 		assert.deepEqual(rowKeys(d.tree), ['var-0'], 'detail rows are positional too');
 		hookState.prompts = prevPrompts;
 	});
-	check('template editor highlights {{variables}} in place, IME-safe', () => {
-		const value = '你好 {{name}}，共 {{n}} 项';
+	check('template editor is single-layer: plain text, caret on real glyphs', () => {
+		const value = '\u4f60\u597d {{name}}\uff0c\u5171 {{n}} \u9879';
 		const collect = (tree) => {
 			const spans = [], areas = [], backs = [], mirrors = [];
-			let flatSpans = 0;
 			walk(tree, (n) => {
 				const cls = n.props && n.props.className;
-				if (typeof cls === 'string' && cls.indexOf('qp-ph') === 0) {
-					spans.push(textOf(n));
-					if (cls.indexOf('qp-ph-flat') >= 0) flatSpans++;
-				}
+				if (typeof cls === 'string' && cls.indexOf('qp-ph') === 0) spans.push(textOf(n));
 				if (n.type === 'textarea') areas.push(n);
 				if (n.props && n.props['data-qp-role'] === 'highlight') backs.push(n);
 				if (n.props && n.props['data-qp-role'] === 'mirror') mirrors.push(n);
 			});
-			return { spans, areas, backs, mirrors, flatSpans };
+			return { spans, areas, backs, mirrors };
 		};
 		HR.reset();
 		const r1 = HR.render(HT.QpTemplateEditor, {
 			value, onChange() {}, placeholder: 'p', opts: {}
 		});
 		const s1 = collect(r1.tree);
-		assert.deepEqual(s1.spans, ['{{name}}', '{{n}}'],
-			'the template itself renders coloured placeholders, no save and no preview pane');
-		assert.equal(s1.flatSpans, 2,
-			'backdrop spans must use the zero-padding variant, otherwise the red text drifts off the caret');
+		/* The whole point of this build: NO coloured twin layer may exist, because a
+		 * backdrop under a transparent textarea can never keep the caret and the
+		 * glyphs pixel-identical (reported as "the caret is always half a character
+		 * to the left"). The editor renders plain text instead. */
+		assert.deepEqual(s1.spans, [], 'no placeholder spans inside the editor');
+		assert.deepEqual(s1.backs, [], 'no highlight backdrop layer anywhere');
 		assert.equal(s1.areas.length, 1, 'exactly one textarea');
-		assert.equal(s1.backs.length, 1, 'exactly one highlight backdrop');
-		/* The textarea's own glyphs are transparent so the backdrop shows
-		 * through; the caret keeps its colour so the box still reads as editable. */
-		/* The textarea keeps its OWN visible text: the caret is then drawn on real
-		 * glyphs, so it can never look offset (the old twin-layer recolouring could
-		 * not guarantee identical metrics and always drifted). */
+		assert.equal(s1.mirrors.length, 1, 'the invisible caret mirror is the only helper layer');
+		assert.equal(s1.mirrors[0].props.style.visibility, 'hidden', 'the mirror must never be visible');
 		assert.equal(s1.areas[0].props.style.color, 'var(--dsw-alias-label-primary)',
-			'textarea text must stay visible so the caret sits on real glyphs');
+			'textarea text must be visible: the caret is drawn on real glyphs');
 		assert.equal(s1.areas[0].props.style.caretColor, 'var(--dsw-alias-label-primary)');
-		assert.equal(s1.backs[0].props.style.visibility, 'visible');
+		assert.equal(s1.areas[0].props.value, value, 'plain text is rendered as-is');
 
-		/* IME composition must reveal the real text — otherwise Chinese
-		 * candidates are invisible while typing. */
+		/* IME: text never changes colour, so composing is always readable. */
 		s1.areas[0].props.onCompositionStart();
-		const r2 = HR.render(HT.QpTemplateEditor, {
-			value, onChange() {}, placeholder: 'p', opts: {}
-		});
-		const s2 = collect(r2.tree);
+		const s2 = collect(HR.render(HT.QpTemplateEditor, { value, onChange() {}, placeholder: 'p', opts: {} }).tree);
 		assert.equal(s2.areas[0].props.style.color, 'var(--dsw-alias-label-primary)', 'text stays visible during composition');
-		assert.equal(s2.backs[0].props.style.visibility, 'hidden', 'backdrop hidden during composition');
 		s2.areas[0].props.onCompositionEnd({ target: { value, selectionStart: value.length } });
-		const r3 = HR.render(HT.QpTemplateEditor, {
-			value, onChange() {}, placeholder: 'p', opts: {}
-		});
-		const s3 = collect(r3.tree);
+		const s3 = collect(HR.render(HT.QpTemplateEditor, { value, onChange() {}, placeholder: 'p', opts: {} }).tree);
 		assert.equal(s3.areas[0].props.style.color, 'var(--dsw-alias-label-primary)', 'text stays visible after composition');
-		assert.equal(s3.backs[0].props.style.visibility, 'visible');
 
-		/* And the form really uses this editor for the template field. */
+		/* The detail view is read-only, has no caret, and still shows red. */
 		const prevPrompts = hookState.prompts;
 		hookState.prompts = [{
 			id: 'pf-editor', title: 'T', description: '', content: value,
@@ -885,9 +870,16 @@ async function main() {
 		const f = HR.render(HT.PromptForm, { store: fakeStore, promptId: 'pf-editor', onDone() {}, onCancel() {} });
 		let usesEditor = false;
 		walk(f.tree, (n) => { if (n.type === HT.QpTemplateEditor) usesEditor = true; });
-		assert.ok(usesEditor, 'PromptForm must use QpTemplateEditor for 原始模板');
+		assert.ok(usesEditor, 'PromptForm must use QpTemplateEditor for \u539f\u59cb\u6a21\u677f');
+
+		HR.reset();
+		const detail = HR.render(HT.PromptDetail, { store: fakeStore, promptId: 'pf-editor', onEdit() {}, onDelete() {} });
+		const d = collect(detail.tree);
+		assert.deepEqual(d.spans, ['{{name}}', '{{n}}'],
+			'the read-only detail view still renders coloured placeholders');
 		hookState.prompts = prevPrompts;
 	});
+
 	check('qpRenameVariableOccurrences: exact token, never a substring', () => {
 		const r = C.qpRenameVariableOccurrences('x {{a}} y {{a}}', 'a', 'b');
 		assert.equal(r.content, 'x {{b}} y {{b}}');
@@ -1421,19 +1413,19 @@ async function main() {
 		let area = null;
 		walk(r.tree, (n) => { if (n.type === 'textarea') area = n; });
 		assert.equal(area.props.value, 'a\n{{x}}', 'textarea receives normalised text');
-		let backdropText = '';
-		const flatten = (node) => {
-			if (typeof node === 'string') return node;
-			if (Array.isArray(node)) return node.map(flatten).join('');
-			if (!node || typeof node !== 'object') return '';
-			let out = (node.children || []).map(flatten).join('');
-			if (node.props && node.props.children) out += flatten(node.props.children);
-			return out;
-		};
+		/* Nothing else renders the text now, so the only contract left is that the
+		 * textarea (and the hidden caret mirror used to place the popup) both see
+		 * LF-normalised text — otherwise indices and the DOM would disagree. */
+		assert.equal(C.qpNormalizeNewlines(area.props.value), area.props.value,
+			'the value handed to the textarea is already normalised');
+		let mirrorText = '';
 		walk(r.tree, (n) => {
-			if (n.props && n.props['data-qp-role'] === 'highlight') backdropText = flatten(n);
+			if (n.props && n.props['data-qp-role'] === 'mirror') {
+				const cells = n.children || [];
+				mirrorText = cells.filter((c) => typeof c === 'string').join('');
+			}
 		});
-		assert.equal(backdropText, 'a\n{{x}}', 'backdrop renders the same normalised text');
+		assert.equal(mirrorText, '', 'the mirror renders nothing while the popup is closed');
 
 		/* Inserting on the normalised text must still land after }}. */
 		const ctx = C.qpAutocompleteContext('a\n{{na', 6);
