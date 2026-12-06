@@ -1,5 +1,17 @@
 # QuickPrompt · CHANGELOG
 
+## v0.2.33 — 2026-12-06 · 让测试在任意目录都能跑通（无运行时改动）
+
+纯工具链修正：`tools/verify.cjs` 有两条断言检查「本机 DSH profile 是否链接了这个 checkout」。它们只在开发工作区成立，在公开仓库的克隆或 `release/` 副本里必然失败——别人克隆下来跑 `npm test` 会看到 2 FAIL，却无从修复。
+
+改用「不适用则跳过」：
+
+- 新增 `profileLinksHere()`：读取 `~/.dsh/profiles/desktop/package.json`，确认 `dependencies.quickprompt` 是否等于 `link:<本目录>`。
+- 两条 profile 断言在判定不成立时打印 `SKIP` 并计数，不再计入失败；汇总行变为 `N PASS / N FAIL / N SKIP`。
+- 同时删除「bundles 数量必须为 19」这条断言：宿主会在版本间增删 bundle，与本插件无关，硬编码只会造成误报。
+
+验证：开发工作区 `115 PASS / 0 FAIL`（不跳过）；`release/quickprompt` 副本 `113 PASS / 0 FAIL / 2 SKIP`；两处 `smoke` 均 6 PASS。
+
 ## v0.2.32 — 2026-12-06 · 编辑态不再给变量上色（换取光标绝对正确）
 
 用户反馈「光标仍有偏差」，并同意：如果去掉红色变量能解决，就接受这个改动。

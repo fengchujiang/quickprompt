@@ -18,15 +18,38 @@ const PROFILE = 'C:/Users/Andy/.dsh/profiles/desktop';
 const r = (p) => path.join(ROOT, p);
 const read = (p) => fs.readFileSync(p, 'utf8');
 
-let passed = 0, failed = 0;
+let passed = 0, failed = 0, skipped = 0;
 const failures = [];
+/* A check may declare itself not applicable to THIS checkout (e.g. the live DSH
+ * profile only links the development workspace, never a clone or a release
+ * copy). Such a check is skipped, not failed — otherwise `npm test` on a fresh
+ * clone would be red for reasons the user cannot act on. */
+const SKIP = Symbol('skip');
+function skip(label, reason) {
+	skipped++;
+	console.log('  SKIP  ' + label + '  -> ' + reason);
+	return SKIP;
+}
 function check(label, fn) {
-	try { fn(); passed++; console.log('  PASS  ' + label); }
-	catch (err) { failed++; failures.push(label + ' :: ' + err.message); console.log('  FAIL  ' + label + '  -> ' + err.message); }
+	try {
+		if (fn() === SKIP) return;
+		passed++; console.log('  PASS  ' + label);
+	} catch (err) { failed++; failures.push(label + ' :: ' + err.message); console.log('  FAIL  ' + label + '  -> ' + err.message); }
 }
 async function checkAsync(label, fn) {
-	try { await fn(); passed++; console.log('  PASS  ' + label); }
-	catch (err) { failed++; failures.push(label + ' :: ' + err.message); console.log('  FAIL  ' + label + '  -> ' + err.message); }
+	try {
+		if (await fn() === SKIP) return;
+		passed++; console.log('  PASS  ' + label);
+	} catch (err) { failed++; failures.push(label + ' :: ' + err.message); console.log('  FAIL  ' + label + '  -> ' + err.message); }
+}
+
+/* True only in the development workspace: the local DSH profile has this exact
+ * checkout linked as a bundle. */
+function profileLinksHere() {
+	try {
+		const pkg = JSON.parse(read(path.join(PROFILE, 'package.json')));
+		return !!pkg.dependencies && pkg.dependencies.quickprompt === 'link:' + ROOT.replace(/\\/g, '/');
+	} catch (err) { return false; }
 }
 const section = (s) => console.log('\n--- ' + s + ' ---');
 
@@ -61,7 +84,7 @@ const pkg = JSON.parse(read(r('package.json')));
 async function main() {
 	section('1. Source / manifest shape');
 	check('package name is quickprompt', () => assert.equal(pkg.name, 'quickprompt'));
-	check('version 0.2.32', () => assert.equal(pkg.version, '0.2.32'));
+	check('version 0.2.33', () => assert.equal(pkg.version, '0.2.33'));
 	check('exports["./client"] -> lib/client.js', () => assert.equal(pkg.exports['./client'], './lib/client.js'));
 	check('exports["."] -> lib/index.js (Host ESM)', () => assert.equal(pkg.exports['.'], './lib/index.js'));
 	check('dsh.client is the minimal proven manifest', () => assert.deepEqual(pkg.dsh.client, { platform: 'web' }));
@@ -1806,14 +1829,21 @@ async function main() {
 	/* ------------------------------------------------------------------ */
 	section('9. Live profile wiring (read-only)');
 	check('profile dependency + bundles point at quickprompt', () => {
+		if (!profileLinksHere()) {
+			return skip('profile dependency + bundles point at quickprompt', 'local DSH profile does not link this checkout');
+		}
 		const p = JSON.parse(fs.readFileSync(path.join(PROFILE, 'package.json'), 'utf8'));
 		assert.equal(p.dependencies.quickprompt, 'link:' + ROOT.replace(/\\/g, '/'));
 		assert.equal(p.dsh.profile.bundles.filter((b) => b === 'quickprompt').length, 1);
 		assert.equal('dsh-productivity-hub' in p.dependencies, false);
 		assert.equal(p.dsh.profile.bundles.includes('dsh-productivity-hub'), false);
-		assert.equal(p.dsh.profile.bundles.length, 19);
+		/* Deliberately NOT asserting a fixed bundle count: the host adds bundles
+		 * between releases, which has nothing to do with this plugin. */
 	});
 	check('Junction resolves the built client entry', () => {
+		if (!profileLinksHere()) {
+			return skip('Junction resolves the built client entry', 'no local DSH link to resolve');
+		}
 		const link = path.join(PROFILE, 'node_modules', 'quickprompt');
 		assert.equal(fs.existsSync(path.join(link, 'lib', 'client.js')), true);
 		assert.equal(fs.existsSync(path.join(link, 'lib', 'index.js')), true);
@@ -1841,7 +1871,7 @@ async function main() {
 	try { fs.rmSync(tmpHome, { recursive: true, force: true }); } catch (err) {}
 
 	console.log('\n' + '='.repeat(70));
-	console.log('RESULT: ' + passed + ' PASS / ' + failed + ' FAIL');
+	console.log('RESULT: ' + passed + ' PASS / ' + failed + ' FAIL' + (skipped ? ' / ' + skipped + ' SKIP' : ''));
 	if (failed) { console.log('\nFailures:'); failures.forEach((f) => console.log('  - ' + f)); }
 	console.log('='.repeat(70));
 	process.exit(failed ? 1 : 0);
