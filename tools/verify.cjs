@@ -61,7 +61,7 @@ const pkg = JSON.parse(read(r('package.json')));
 async function main() {
 	section('1. Source / manifest shape');
 	check('package name is quickprompt', () => assert.equal(pkg.name, 'quickprompt'));
-	check('version 0.2.28', () => assert.equal(pkg.version, '0.2.28'));
+	check('version 0.2.29', () => assert.equal(pkg.version, '0.2.29'));
 	check('exports["./client"] -> lib/client.js', () => assert.equal(pkg.exports['./client'], './lib/client.js'));
 	check('exports["."] -> lib/index.js (Host ESM)', () => assert.equal(pkg.exports['.'], './lib/index.js'));
 	check('dsh.client is the minimal proven manifest', () => assert.deepEqual(pkg.dsh.client, { platform: 'web' }));
@@ -822,13 +822,18 @@ async function main() {
 		const value = '你好 {{name}}，共 {{n}} 项';
 		const collect = (tree) => {
 			const spans = [], areas = [], backs = [], mirrors = [];
+			let flatSpans = 0;
 			walk(tree, (n) => {
-				if (n.props && n.props.className === 'qp-ph') spans.push(textOf(n));
+				const cls = n.props && n.props.className;
+				if (typeof cls === 'string' && cls.indexOf('qp-ph') === 0) {
+					spans.push(textOf(n));
+					if (cls.indexOf('qp-ph-flat') >= 0) flatSpans++;
+				}
 				if (n.type === 'textarea') areas.push(n);
 				if (n.props && n.props['data-qp-role'] === 'highlight') backs.push(n);
 				if (n.props && n.props['data-qp-role'] === 'mirror') mirrors.push(n);
 			});
-			return { spans, areas, backs, mirrors };
+			return { spans, areas, backs, mirrors, flatSpans };
 		};
 		HR.reset();
 		const r1 = HR.render(HT.QpTemplateEditor, {
@@ -837,6 +842,8 @@ async function main() {
 		const s1 = collect(r1.tree);
 		assert.deepEqual(s1.spans, ['{{name}}', '{{n}}'],
 			'the template itself renders coloured placeholders, no save and no preview pane');
+		assert.equal(s1.flatSpans, 2,
+			'backdrop spans must use the zero-padding variant, otherwise the red text drifts off the caret');
 		assert.equal(s1.areas.length, 1, 'exactly one textarea');
 		assert.equal(s1.backs.length, 1, 'exactly one highlight backdrop');
 		/* The textarea's own glyphs are transparent so the backdrop shows
@@ -1367,6 +1374,32 @@ async function main() {
 		const pending = C.qpPendingOccurrences([series], '2026-12-03');
 		assert.equal(pending.length, 1);
 		assert.equal(pending[0].date, '2026-12-03');
+	});
+	check('opener runs are absorbed so no stray "{" is left behind', () => {
+		/* Users hammer "{" when the popup does not react instantly, or mix
+		 * half/full-width braces. Only the whole run may be replaced. */
+		let c = C.qpAutocompleteContext('{{{', 3);
+		assert.equal(c.start, 0, 'three braces start at 0');
+		assert.equal(c.query, '');
+		assert.equal(C.qpApplyVariableInsert('{{{', 3, c, 'name').content, '{{name}}', 'no leftover brace');
+
+		c = C.qpAutocompleteContext('{{{{na', 6);
+		assert.equal(c.start, 0);
+		assert.equal(c.query, 'na');
+		assert.equal(C.qpApplyVariableInsert('{{{{na', 6, c, 'name').content, '{{name}}');
+
+		c = C.qpAutocompleteContext('{\uFF5B\uFF5B', 3);
+		assert.equal(c.start, 0, 'mixed half/full width run is absorbed too');
+		assert.equal(C.qpApplyVariableInsert('{\uFF5B\uFF5B', 3, c, 'x').content, '{{x}}');
+
+		/* A caret inside the opener, or a single brace, must not trigger. */
+		assert.equal(C.qpAutocompleteContext('{{', 1), null);
+		assert.equal(C.qpAutocompleteContext('{', 1), null);
+
+		/* Ordinary text keeps its prefix untouched. */
+		c = C.qpAutocompleteContext('ab{{na', 6);
+		assert.equal(c.start, 2);
+		assert.equal(C.qpApplyVariableInsert('ab{{na', 6, c, 'name').content, 'ab{{name}}');
 	});
 	check('CommandPalette: opening / closing does NOT change hook order', () => {
 		HR.reset();

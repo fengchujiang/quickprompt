@@ -105,12 +105,17 @@ const checks = [
 	 * IME composition must switch the textarea back to a visible colour and
 	 * hide the backdrop, otherwise Chinese candidates are invisible. */
 	['template editor highlights in place and survives IME', (() => {
-		const editor = /function QpTemplateEditor\(props\) \{[\s\S]*?props\.value \? qpHightlightTemplate\(props\.value\)/.test(out);
+		const editor = /function QpTemplateEditor\(props\) \{[\s\S]*?props\.value \? qpHightlightTemplate\(props\.value, true\)/.test(out);
+		/* The backdrop highlight must not change glyph advance, and both layers
+		 * must reserve the same scrollbar width, or the caret drifts off the text. */
+		const flat = /\.qp-ph-flat\{padding:0\}/.test(out);
+		const scrollParity = /className: 'qp-textarea qp-scroll'/.test(out) &&
+			/data-qp-role': 'highlight', className: 'qp-scroll'/.test(out);
 		const ime = /onCompositionStart:\s*function \(\) \{[^}]*setComposing\(true\)/.test(out) &&
 			/visibility:\s*composing \? 'hidden' : 'visible'/.test(out);
 		const formUses = /qpTemplateEditor\(content,/.test(out);
 		const noStalePreview = !/实时预览/.test(out);
-		return editor && ime && formUses && noStalePreview;
+		return editor && ime && formUses && noStalePreview && flat && scrollParity;
 	})()],
 	/* Renaming a variable must rewrite its {{placeholders}} in the template at
 	 * the same moment, so "renamed but forgot the template" cannot happen. */

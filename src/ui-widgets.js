@@ -101,6 +101,11 @@ var QP_CSS = [
 	'.qp-scroll::-webkit-scrollbar-track{background:transparent}',
 	'.qp-ph{color:var(--dsw-alias-state-error-primary);background:var(--dsw-alias-bg-layer-2);',
 		'border-radius:3px;padding:0 2px}',
+	/* Inside the editor the highlight is a BACKDROP behind a transparent textarea:
+	 * any horizontal padding changes the glyph advance and the red text drifts to
+	 * the right of the real caret (reported as "caret sits before }}" and "cannot
+	 * reach the end"). The flat variant keeps the chip but adds zero width. */
+	'.qp-ph-flat{padding:0}',
 	'@media (hover: hover){',
 		'.qp-btn:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover);border-color:var(--dsw-alias-border-l3)}',
 		'.qp-btn-primary:hover:not(:disabled){background:var(--dsw-alias-button-primary-hover)}',
@@ -462,19 +467,22 @@ function QpTemplateEditor(props) {
 	return e('div', { ref: wrapRef, style: { position: 'relative', width: '100%' } },
 		mirror,
 		e('div', {
-			ref: backRef, 'aria-hidden': 'true', 'data-qp-role': 'highlight',
+			ref: backRef, 'aria-hidden': 'true', 'data-qp-role': 'highlight', className: 'qp-scroll',
 			style: Object.assign({}, shared, {
 				position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 0,
-				overflow: 'hidden', pointerEvents: 'none',
+				/* Same overflow mode as the textarea so a scrollbar reserves the
+				 * same width on both layers — otherwise the wrap point differs and
+				 * every glyph drifts once the field starts scrolling. */
+				overflow: 'auto', pointerEvents: 'none',
 				color: QP_C.text, background: QP_C.bg, borderColor: QP_C.border,
 				visibility: composing ? 'hidden' : 'visible'
 			})
 		},
 			e('div', { style: { minHeight: '100%', boxSizing: 'border-box' } },
-				props.value ? qpHightlightTemplate(props.value) : null)
+				props.value ? qpHightlightTemplate(props.value, true) : null)
 		),
 		e('textarea', {
-			ref: taRef, className: 'qp-textarea', value: props.value,
+			ref: taRef, className: 'qp-textarea qp-scroll', value: props.value,
 			placeholder: props.placeholder || '', disabled: !!o.disabled, spellCheck: false,
 			onChange: handleChange,
 			onKeyDown: handleKeyDown,
@@ -623,9 +631,13 @@ function qpCopy(text, onDone, onFail) {
 	} catch (err) { onFail && onFail(err); }
 }
 
-/* Highlight {{placeholders}} with the host's semantic state alias. */
-function qpHightlightTemplate(content) {
+/* Highlight {{placeholders}} with the host's semantic state alias.
+ * `flat` is for the editor backdrop: padding must be zero there or the coloured
+ * text stops aligning with the transparent textarea glyphs (and therefore with
+ * the caret). The detail view keeps the padded chip. */
+function qpHightlightTemplate(content, flat) {
 	var text = String(content || '');
+	var cls = flat ? 'qp-ph qp-ph-flat' : 'qp-ph';
 	var out = [];
 	var pos = 0, k = 0;
 	while (pos < text.length) {
@@ -638,7 +650,7 @@ function qpHightlightTemplate(content) {
 			out.push(text.slice(pos, open + 2)); pos = open + 2; continue;
 		}
 		if (open > pos) out.push(text.slice(pos, open));
-		out.push(e('span', { key: 'ph' + (k++), className: 'qp-ph' }, text.slice(open, close + 2)));
+		out.push(e('span', { key: 'ph' + (k++), className: cls }, text.slice(open, close + 2)));
 		pos = close + 2;
 	}
 	return out;

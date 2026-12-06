@@ -496,12 +496,28 @@ function qpAutocompleteContext(value, caret) {
 	var wide = before.lastIndexOf('\uFF5B\uFF5B');
 	var start = half > wide ? half : wide;
 	if (start < 0) return null;
-	var segment = before.slice(start + 2);
+	/* Absorb the WHOLE run of opening braces. When the popup does not react fast
+	 * enough people hammer "{" or mix half/full-width ones; replacing only the
+	 * last two would leave a stray "{" in the template. */
+	var runStart = start;
+	while (runStart > 0) {
+		var prev = before.charAt(runStart - 1);
+		if (prev !== '{' && prev !== '\uFF5B') break;
+		runStart--;
+	}
+	var runLen = 0;
+	while (runStart + runLen < pos) {
+		var ch = before.charAt(runStart + runLen);
+		if (ch !== '{' && ch !== '\uFF5B') break;
+		runLen++;
+	}
+	if (runLen < 2) return null;              /* the caret is inside the opener */
+	var segment = before.slice(runStart + runLen);
 	if (segment.indexOf('\n') >= 0 || segment.indexOf('\r') >= 0) return null;
 	if (segment.indexOf('}}') >= 0 || segment.indexOf('\uFF5D\uFF5D') >= 0) return null;
 	if (/\s/.test(segment)) return null;
 	if (segment.length > 60) return null;
-	return { start: start, caret: pos, query: segment };
+	return { start: runStart, caret: pos, query: segment };
 }
 
 /* Replace the open token (opener .. caret) with a completed {{name}} and report

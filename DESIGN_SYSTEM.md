@@ -339,7 +339,8 @@
 | 容器 | `position: relative`，宽度 100% |
 | 底层镜像 | `position: absolute; inset: 0; z-index: 0; overflow: hidden; pointer-events: none`；`aria-hidden`；背景 `bg-base`、边框 `border-l2`；文字 `label-primary`；内容由 `qpHightlightTemplate()` 渲染，`{{变量}}` 用 `.qp-ph`（`state-error-primary` 文字 + `bg-layer-2` 底） |
 | 上层 textarea | `position: relative; z-index: 1; background: transparent`；文字 `color: transparent`；`caret-color: label-primary`（光标必须可见）；边框 `border-l2` |
-| 两层共用 | `font-size 12px`、`line-height 20px`、`padding 8px 12px`、`border-width 1px`、`border-radius sm`、`white-space: pre-wrap`、`word-break: break-word`、`box-sizing: border-box` —— **任何一项不一致都会导致文字与高亮错位** |
+| 两层共用 | `font-size 12px`、`line-height 20px`、`padding 8px 12px`、`border-width 1px`、`border-radius sm`、`white-space: pre-wrap`、`word-break: break-word`、`box-sizing: border-box`、**`overflow: auto` + 同款 8px 滚动条** —— 任何一项不一致都会导致文字与高亮错位 |
+| **高亮不得改变字宽** | 底层 `{{变量}}` 必须用 `.qp-ph-flat`（`padding:0`）。带 `padding:0 2px` 的 `.qp-ph` 只允许用于详情页的静态 `<pre>`：在编辑器里每个占位符会多出 4px，红字整体右移，表现为「光标像停在 `}}` 之前」「光标到不了最右」 |
 | 滚动 | textarea `onScroll` 同步 `scrollTop/scrollLeft` 给底层；`maxRows` 12 行后滚动 |
 | 自动撑高 | 与 `QpTextarea` 相同：3 → 12 行，`height = 行数 × 20 + 14` |
 
