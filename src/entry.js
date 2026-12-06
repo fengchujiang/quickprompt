@@ -189,5 +189,6 @@ exports.__test__ = {
 	PromptForm: PromptForm,
 	PromptDetail: PromptDetail,
 	QpTextarea: QpTextarea,
+	QpTemplateEditor: QpTemplateEditor,
 	TasksView: TasksView
 };

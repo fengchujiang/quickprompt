@@ -61,7 +61,7 @@ const pkg = JSON.parse(read(r('package.json')));
 async function main() {
 	section('1. Source / manifest shape');
 	check('package name is quickprompt', () => assert.equal(pkg.name, 'quickprompt'));
-	check('version 0.2.20', () => assert.equal(pkg.version, '0.2.20'));
+	check('version 0.2.21', () => assert.equal(pkg.version, '0.2.21'));
 	check('exports["./client"] -> lib/client.js', () => assert.equal(pkg.exports['./client'], './lib/client.js'));
 	check('exports["."] -> lib/index.js (Host ESM)', () => assert.equal(pkg.exports['.'], './lib/index.js'));
 	check('dsh.client is the minimal proven manifest', () => assert.deepEqual(pkg.dsh.client, { platform: 'web' }));
@@ -818,36 +818,62 @@ async function main() {
 		assert.deepEqual(rowKeys(d.tree), ['var-0'], 'detail rows are positional too');
 		hookState.prompts = prevPrompts;
 	});
-	check('PromptForm: live preview highlights {{variables}} before saving', () => {
+	check('template editor highlights {{variables}} in place, IME-safe', () => {
+		const value = '你好 {{name}}，共 {{n}} 项';
+		const collect = (tree) => {
+			const spans = [], areas = [], backs = [];
+			walk(tree, (n) => {
+				if (n.props && n.props.className === 'qp-ph') spans.push(textOf(n));
+				if (n.type === 'textarea') areas.push(n);
+				if (n.props && n.props['aria-hidden'] === 'true') backs.push(n);
+			});
+			return { spans, areas, backs };
+		};
+		HR.reset();
+		const r1 = HR.render(HT.QpTemplateEditor, {
+			value, onChange() {}, placeholder: 'p', opts: {}
+		});
+		const s1 = collect(r1.tree);
+		assert.deepEqual(s1.spans, ['{{name}}', '{{n}}'],
+			'the template itself renders coloured placeholders, no save and no preview pane');
+		assert.equal(s1.areas.length, 1, 'exactly one textarea');
+		assert.equal(s1.backs.length, 1, 'exactly one highlight backdrop');
+		/* The textarea's own glyphs are transparent so the backdrop shows
+		 * through; the caret keeps its colour so the box still reads as editable. */
+		assert.equal(s1.areas[0].props.style.color, 'transparent', 'textarea glyphs must be transparent');
+		assert.equal(s1.areas[0].props.style.caretColor, 'var(--dsw-alias-label-primary)');
+		assert.equal(s1.backs[0].props.style.visibility, 'visible');
+
+		/* IME composition must reveal the real text — otherwise Chinese
+		 * candidates are invisible while typing. */
+		s1.areas[0].props.onCompositionStart();
+		const r2 = HR.render(HT.QpTemplateEditor, {
+			value, onChange() {}, placeholder: 'p', opts: {}
+		});
+		const s2 = collect(r2.tree);
+		assert.notEqual(s2.areas[0].props.style.color, 'transparent', 'composition text must be visible');
+		assert.equal(s2.backs[0].props.style.visibility, 'hidden', 'backdrop hidden during composition');
+		s2.areas[0].props.onCompositionEnd();
+		const r3 = HR.render(HT.QpTemplateEditor, {
+			value, onChange() {}, placeholder: 'p', opts: {}
+		});
+		const s3 = collect(r3.tree);
+		assert.equal(s3.areas[0].props.style.color, 'transparent', 'highlighting returns after composition');
+		assert.equal(s3.backs[0].props.style.visibility, 'visible');
+
+		/* And the form really uses this editor for the template field. */
 		const prevPrompts = hookState.prompts;
 		hookState.prompts = [{
-			id: 'pf-preview', title: 'T', description: '', content: '你好 {{name}}，共 {{n}} 项',
+			id: 'pf-editor', title: 'T', description: '', content: value,
 			categoryId: C.QP_DEFAULT_CATEGORY_ID, tags: [], favorite: false, pinned: false,
 			variables: [{ name: 'name', type: 'text', value: '', defaultValue: '', required: false, description: '' }],
 			createdAt: 1, updatedAt: 1, deletedAt: null
 		}];
-		const props = { store: fakeStore, promptId: 'pf-preview', onDone() {}, onCancel() {} };
-		const phSpans = (tree) => {
-			const out = [];
-			walk(tree, (n) => { if (n.props && n.props.className === 'qp-ph') out.push(textOf(n)); });
-			return out;
-		};
 		HR.reset();
-		const r1 = HR.render(HT.PromptForm, props);
-		assert.deepEqual(phSpans(r1.tree), ['{{name}}', '{{n}}'],
-			'every placeholder is highlighted on first render, no save required');
-		let labelled = false;
-		walk(r1.tree, (n) => { (n.children || []).forEach((c) => { if (c === '实时预览') labelled = true; }); });
-		assert.ok(labelled, 'preview block must be labelled');
-
-		/* Typing must move the highlight immediately. */
-		let ta = null;
-		walk(r1.tree, (n) => { if (!ta && n.type === HT.QpTextarea) ta = n; });
-		assert.ok(ta && typeof ta.props.onChange === 'function', 'template editor not found');
-		ta.props.onChange('新增 {{extra}} 片段');
-		const r2 = HR.render(HT.PromptForm, props);
-		assert.deepEqual(phSpans(r2.tree), ['{{extra}}'],
-			'preview follows the unsaved text, not the stored template');
+		const f = HR.render(HT.PromptForm, { store: fakeStore, promptId: 'pf-editor', onDone() {}, onCancel() {} });
+		let usesEditor = false;
+		walk(f.tree, (n) => { if (n.type === HT.QpTemplateEditor) usesEditor = true; });
+		assert.ok(usesEditor, 'PromptForm must use QpTemplateEditor for 原始模板');
 		hookState.prompts = prevPrompts;
 	});
 	check('CommandPalette: opening / closing does NOT change hook order', () => {

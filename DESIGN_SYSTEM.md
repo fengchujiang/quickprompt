@@ -2,7 +2,7 @@
 
 > **文档定位**：QuickPrompt 插件的**唯一设计规范**。所有 UI 相关的创建、修改、美化、故障修复，**必须先查阅本文档**；颜色、尺寸、字体、按钮、圆角、阴影等设计决策，一律以本文档定义的令牌（token）为准，不得引入字面色值或自造 token。
 >
-> **版本**：v1.5（2026-12-06 · 新增 §10.3 模板实时预览；v1.4 · §6.1.1 多选模态；v1.3 · §3.1 统一选中态、§10.2 未完成视图）
+> **版本**：v1.6（2026-12-06 · §10.3 改为模板就地标红 + 输入法红线；v1.5 · 实时预览；v1.4 · §6.1.1 多选模态；v1.3 · §3.1 统一选中态、§10.2 未完成视图）
 > **依据**：
 > - Fluent 2 设计语言：https://fluent2.microsoft.design/
 > - DSH 宿主主题令牌：随包 `@deepseek-ai/dsh-client-ui-theme/src/styles/`（`base.css` / `corner-shape.css` / `focus.css` / `shadow.css` / `design-platform.css`），已从本机 `app.asar` 只读提取核对，全部 `--dsw-alias-*` 均确认为**官方真实定义**（非臆造）。
@@ -330,21 +330,24 @@
 
 > **实现约束**：语义由 `qpPendingOccurrences(tasks, today)`（`src/core.js`）提供，回看 60 天让逾期项浮现、前看 366 天保证总能取到下一条，并有单元测试锁定「一行一系列 / 逾期优先 / 完成后推进」。
 
-### 10.3 模板实时预览（新建 / 编辑 Prompt）
+### 10.3 模板编辑器：变量就地标红（新建 / 编辑 Prompt）
 
-模板编辑区是原生 `<textarea>`：它只能整体一个颜色，**无法给 `{{变量}}` 单独上色**。禁止用「文字透明 + 背后高亮副本」的覆盖层方案——中文输入法候选字会一起变透明，等于打字看不见字。
+`<textarea>` 只能整块一种颜色，**无法给 `{{变量}}` 单独上色**。因此模板编辑器是**两层叠加**：底层镜像负责上色，上层 textarea 负责输入。
 
-| 项 | 规格 |
+| 层 | 规格 |
 |---|---|
-| 位置 | 模板 `<textarea>` 正下方，间距 `10px` |
-| 容器 | `padding 10px 12px`、`radius sm`、`background bg-base`、`0.5px border-l2` |
-| 标题行 | 「实时预览」`10px/600/text2`；右侧状态 `10px/text3`：有变量→「变量已标红 · 共 N 个」，无变量→「输入 {{变量名}} 后会立即标红」 |
-| 内容 | `<pre>`、`whiteSpace: pre-wrap`、`wordBreak: break-word`、`12px / 1.8`、`max-height 160px` 内滚动、文字 `label-primary` |
-| 变量高亮 | 复用 `.qp-ph`：`state-error-primary` 文字 + `bg-layer-2` 底（与详情页完全一致） |
-| 空内容 | 一行 `11px/text3`「还没有内容。」，不渲染空 `<pre>` |
-| 数据来源 | 纯派生自表单 `content` 状态，**不新增 useState**（hook 顺序必须恒定） |
+| 容器 | `position: relative`，宽度 100% |
+| 底层镜像 | `position: absolute; inset: 0; z-index: 0; overflow: hidden; pointer-events: none`；`aria-hidden`；背景 `bg-base`、边框 `border-l2`；文字 `label-primary`；内容由 `qpHightlightTemplate()` 渲染，`{{变量}}` 用 `.qp-ph`（`state-error-primary` 文字 + `bg-layer-2` 底） |
+| 上层 textarea | `position: relative; z-index: 1; background: transparent`；文字 `color: transparent`；`caret-color: label-primary`（光标必须可见）；边框 `border-l2` |
+| 两层共用 | `font-size 12px`、`line-height 20px`、`padding 8px 12px`、`border-width 1px`、`border-radius sm`、`white-space: pre-wrap`、`word-break: break-word`、`box-sizing: border-box` —— **任何一项不一致都会导致文字与高亮错位** |
+| 滚动 | textarea `onScroll` 同步 `scrollTop/scrollLeft` 给底层；`maxRows` 12 行后滚动 |
+| 自动撑高 | 与 `QpTextarea` 相同：3 → 12 行，`height = 行数 × 20 + 14` |
 
-> 红线：详情页与表单预览必须共用 `qpHightlightTemplate()`，不得各自实现一套占位符解析；否则「保存后标红、输入时不标红」这类不一致会反复出现。
+**中文输入法红线（必守）**：`compositionstart` 时把 textarea 文字切回 `label-primary` 并隐藏底层镜像；`compositionend` 恢复透明文字与镜像。否则候选字透明，用户组词时看不见自己在打什么——这是该技巧能在中文产品落地的唯一前提，任何重写都必须保留这一对事件。
+
+> 其它约束：`QpTemplateEditor` 的 hooks（`useRef` ×2 / `useState` composing / `useEffect` 撑高）必须留在组件内部，调用方用 `qpTemplateEditor()` 生成**元素**而非直接调用，否则 hook 数量随渲染路径变化会白屏（见 §12 红线）。
+>
+> 已知取舍：非组词状态下选中文本时看不到字（文字透明），仅见选区底色。接受该取舍以换取"红色变量直接显示在模板里"。
 
 ---
 ## 11. 设计与变更工作流（强制）

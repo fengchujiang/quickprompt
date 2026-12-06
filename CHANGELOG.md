@@ -1,5 +1,25 @@
 # QuickPrompt · CHANGELOG
 
+## v0.2.21 — 2026-12-06 · 变量直接在模板输入框内标红（替代预览块）
+
+用户反馈：「不要在下方的实时预览里才看到红字，我要直接在原始模板里看到红色变量名」。
+
+**实现**：`<textarea>` 本身只能整块一色，所以改成**叠加层编辑器** `QpTemplateEditor`：
+- **底层**：一个 `position:absolute` 的镜像层，用 `qpHightlightTemplate()` 渲染同一段文本，`{{变量}}` 是红色 `.qp-ph`，负责画背景与边框；
+- **上层**：真实的 `<textarea>`，文字 `color: transparent`、`caret-color` 保持正常色（光标可见），背景透明，字号 / 行高 / 内边距 / 边框与底层层层对齐；
+- 滚动同步：`onScroll` 把 `scrollTop/scrollLeft` 抄给底层，超过 12 行滚动时高亮不跑位。
+
+**中文输入法安全**：组词（composition）期间自动把 textarea 文字切回正常颜色、并隐藏底层镜像，避免候选字透明到看不见；`compositionend` 后恢复透明文字与高亮。这是这个技巧在中文场景能用的前提。
+
+1. 移除上一版新增的「实时预览」块（`实时预览` 文案与容器全部删除），模板区高度恢复正常。
+2. 「检测到的占位符：…」保留，并在有变量时追加「（模板中已实时标红）」。
+3. 新增 `QpTemplateEditor` 组件与 `qpTemplateEditor()` 工厂（签名与 `qpTextarea` 一致）；hooks 仍封装在组件内部，调用方 hook 顺序不变。
+4. `QpTemplateEditor` 加入 `__test__` 导出，供离线验证直接渲染。
+
+验证：`build.cjs` **20** 项断言全绿（新增第 20 条「template editor highlights in place and survives IME」：要求镜像层调用 `qpHightlightTemplate(props.value)`、存在 composition 处理与 `visibility: composing ? 'hidden' : 'visible'`、表单确实使用 `qpTemplateEditor(content,`、且不再残留「实时预览」）；`verify.cjs` **96 PASS / 0 FAIL**，新增/改写 1 项——断言模板编辑器首帧即产出两个 `.qp-ph`、textarea 文字透明且 `caretColor` 正常、镜像层可见；模拟 `compositionstart` 后文字不透明且镜像层 `hidden`，`compositionend` 后恢复；并断言 `PromptForm` 的模板字段确实使用该编辑器。
+
+敏感性反向验证（两项都做）：把 textarea 颜色改成恒不透明 → verify 该项立即失败（`textarea glyphs must be transparent`）；把镜像层 `visibility` 的条件去掉 → build 第 20 条失败并拒绝写出 `lib/client.js`。恢复后全绿。
+
 ## v0.2.20 — 2026-12-06 · 新建 Prompt 时变量实时标红（用户反馈）
 
 用户反馈：「新建 Prompt 时，变量要等保存后才变红；希望输入时就能看到红色变量」。

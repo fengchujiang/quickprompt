@@ -99,6 +99,18 @@ const checks = [
 		const nameKeyed = keys.filter((k) => /^\s*v\s*\.\s*name\b/.test(k));
 		const positional = (out.match(/key:\s*'var-'\s*\+\s*i/g) || []).length >= 2;
 		return nameKeyed.length === 0 && positional;
+	})()],
+	/* The template field highlights {{variables}} IN PLACE: a backdrop layer
+	 * paints the coloured spans under a textarea whose glyphs are transparent.
+	 * IME composition must switch the textarea back to a visible colour and
+	 * hide the backdrop, otherwise Chinese candidates are invisible. */
+	['template editor highlights in place and survives IME', (() => {
+		const editor = /function QpTemplateEditor\(props\) \{[\s\S]*?props\.value \? qpHightlightTemplate\(props\.value\)/.test(out);
+		const ime = /onCompositionStart:\s*function \(\) \{ setComposing\(true\); \}/.test(out) &&
+			/visibility:\s*composing \? 'hidden' : 'visible'/.test(out);
+		const formUses = /qpTemplateEditor\(content,/.test(out);
+		const noStalePreview = !/实时预览/.test(out);
+		return editor && ime && formUses && noStalePreview;
 	})()]
 ];
 let bad = 0;
