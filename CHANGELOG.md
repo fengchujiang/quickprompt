@@ -1,5 +1,17 @@
 # QuickPrompt · CHANGELOG
 
+## v0.2.30 — 2026-12-06 · 光标与红字仍差一个字符？三处字宽根因（用户反馈）
+
+上一版去掉了占位符内边距，但用户仍反馈"光标像向左偏了一个位置"。继续查下去，还有**三处会让两层字宽不等**：
+
+1. **自动高度算少了 4px（最主要）**：`行数 × 20 + 14`，而内容实际需要 `+18`（上下 padding 16 + 上下边框 2）。于是输入框**永远溢出 4px、永远挂着一条 8px 滚动条**；背景层内容不足则不出现滚动条。两层可用宽度差 8px ≈ 一个 12px 字符的宽度——换行点不同，文字与光标就此错开。改为 `+18`，正常情况两层都不出滚动条；真正超行时两层同时出现同样宽度的滚动条。
+2. **`<textarea>` 的 UA 字体度量与 `div` 不同**：只设 `font-family/font-size` 时，textarea 仍保留浏览器默认的 `font-weight`、字距等，同样的字符占宽不同。现在把 `font-weight / font-style / font-variant / letter-spacing / word-spacing / text-transform / text-indent / tab-size / direction` 全部显式钉在两层上，消除继承与 UA 默认的差异。
+3. **CRLF 索引错位**：`<textarea>` 的 `.value` 只返回 LF，而存储值可能含 CRLF。按 DOM 光标索引去切 CRLF 字符串会**每行偏移 1 个字符**。新增 `qpNormalizeNewlines()`，编辑器渲染背景层、测量镜像、计算插入位置、回传父级全部使用归一后的文本，索引与 DOM 严格一致。
+
+验证：`node tools/smoke.cjs` → **6 PASS / 0 FAIL**（24 断言、115 测试、产物 165362 B）；`verify.cjs` **115 PASS / 0 FAIL**，新增「CRLF 归一」用例（textarea 收到 LF、背景层文本一致、归一后插入光标仍落在 `}}` 之后）；`build.cjs` 第 20 条追加三项静态要求：`lines * line + 18`、`fontWeight: 'normal'`、`qpNormalizeNewlines(props.value)`。
+
+敏感性反向验证：把高度改回 `+14` → build 第 20 条失败并拒绝写出产物；去掉归一（会让 build 断言失败，从源头拦住）。恢复后全绿。
+
 ## v0.2.29 — 2026-12-06 · 修复光标与红字错位、多余 `{`（用户反馈）
 
 用户三条反馈其实是**两个根因**：

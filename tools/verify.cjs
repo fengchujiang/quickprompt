@@ -61,7 +61,7 @@ const pkg = JSON.parse(read(r('package.json')));
 async function main() {
 	section('1. Source / manifest shape');
 	check('package name is quickprompt', () => assert.equal(pkg.name, 'quickprompt'));
-	check('version 0.2.29', () => assert.equal(pkg.version, '0.2.29'));
+	check('version 0.2.30', () => assert.equal(pkg.version, '0.2.30'));
 	check('exports["./client"] -> lib/client.js', () => assert.equal(pkg.exports['./client'], './lib/client.js'));
 	check('exports["."] -> lib/index.js (Host ESM)', () => assert.equal(pkg.exports['.'], './lib/index.js'));
 	check('dsh.client is the minimal proven manifest', () => assert.deepEqual(pkg.dsh.client, { platform: 'web' }));
@@ -1400,6 +1400,44 @@ async function main() {
 		c = C.qpAutocompleteContext('ab{{na', 6);
 		assert.equal(c.start, 2);
 		assert.equal(C.qpApplyVariableInsert('ab{{na', 6, c, 'name').content, 'ab{{name}}');
+	});
+	check('QpTemplateEditor normalises CRLF so indices match the DOM', () => {
+		/* A textarea always reports LF; text holding CRLF would shift every index
+		 * by one per preceding line break and the caret would land off by exactly
+		 * that many characters. */
+		assert.equal(C.qpNormalizeNewlines('a\r\nb\rc'), 'a\nb\nc');
+		assert.equal(C.qpNormalizeNewlines(null), '');
+		assert.equal(C.qpNormalizeNewlines('plain'), 'plain');
+
+		HR.reset();
+		const r = HR.render(HT.QpTemplateEditor, {
+			value: 'a\r\n{{x}}', onChange() {}, placeholder: '', opts: {},
+			variables: [], onCreateVariable: null
+		});
+		let area = null;
+		walk(r.tree, (n) => { if (n.type === 'textarea') area = n; });
+		assert.equal(area.props.value, 'a\n{{x}}', 'textarea receives normalised text');
+		let backdropText = '';
+		const flatten = (node) => {
+			if (typeof node === 'string') return node;
+			if (Array.isArray(node)) return node.map(flatten).join('');
+			if (!node || typeof node !== 'object') return '';
+			let out = (node.children || []).map(flatten).join('');
+			if (node.props && node.props.children) out += flatten(node.props.children);
+			return out;
+		};
+		walk(r.tree, (n) => {
+			if (n.props && n.props['data-qp-role'] === 'highlight') backdropText = flatten(n);
+		});
+		assert.equal(backdropText, 'a\n{{x}}', 'backdrop renders the same normalised text');
+
+		/* Inserting on the normalised text must still land after }}. */
+		const ctx = C.qpAutocompleteContext('a\n{{na', 6);
+		assert.ok(ctx, 'context found on the normalised text');
+		assert.equal(ctx.start, 2);
+		const applied = C.qpApplyVariableInsert('a\n{{na', 6, ctx, 'name');
+		assert.equal(applied.content, 'a\n{{name}}');
+		assert.equal(applied.caret, 10);
 	});
 	check('CommandPalette: opening / closing does NOT change hook order', () => {
 		HR.reset();

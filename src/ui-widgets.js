@@ -257,6 +257,9 @@ function QpTemplateEditor(props) {
 	 * measured (first paint / detached layout). */
 	var [pos, setPos] = useState({ top: 34, left: 12 });
 
+	/* One normalised source of truth: the textarea reports LF, so CRLF in the
+	 * stored value would shift every index by one per preceding line break. */
+	var text = qpNormalizeNewlines(props.value);
 	var variables = props.variables || [];
 	var items = ac ? buildRows(ac.query) : [];
 
@@ -267,7 +270,11 @@ function QpTemplateEditor(props) {
 		el.style.height = 'auto';
 		var line = 20;
 		var lines = Math.max(3, Math.min(o.maxRows || 12, Math.ceil(el.scrollHeight / line)));
-		el.style.height = (lines * line + 14) + 'px';
+		/* Exact fit: padding 8+8 plus border 1+1 = 18. Using +14 left a 4px
+		 * overflow, so the textarea ALWAYS carried an 8px scrollbar while the
+		 * backdrop did not — an 8px (≈ one character) width difference that makes
+		 * the caret and the coloured text disagree. */
+		el.style.height = (lines * line + 18) + 'px';
 	}, [props.value]);
 
 	/* Caret placement after a programmatic insert.
@@ -347,7 +354,7 @@ function QpTemplateEditor(props) {
 
 	function handleChange(ev) {
 		var el = ev.target;
-		var next = el.value;
+		var next = qpNormalizeNewlines(el.value);
 		var caret = typeof el.selectionStart === 'number' ? el.selectionStart : next.length;
 		caretRef.current = caret;
 		props.onChange(next);
@@ -364,10 +371,10 @@ function QpTemplateEditor(props) {
 		/* Prefer the live DOM selection: caretRef can be one event behind when the
 		 * pick is made with the mouse. */
 		var caret = ta && typeof ta.selectionStart === 'number' ? ta.selectionStart : caretRef.current;
-		var applied = qpApplyVariableInsert(props.value, caret, ac, row.name);
+		var applied = qpApplyVariableInsert(text, caret, ac, row.name);
 		if (row.create && typeof props.onCreateVariable === 'function') props.onCreateVariable(row.name);
 		setAc(null);
-		if (applied.content !== props.value) props.onChange(applied.content);
+		if (applied.content !== text) props.onChange(applied.content);
 		/* Land the caret after "}}" deterministically. Two guarded retries:
 		 * the first runs after React commits the new value, the second after the
 		 * click the mouse may still deliver (picking an item removes it, and the
@@ -408,8 +415,15 @@ function QpTemplateEditor(props) {
 	 * drifting against their highlight or a popup anchored to the wrong spot. */
 	var shared = {
 		boxSizing: 'border-box', width: '100%', margin: 0,
-		fontFamily: 'inherit', fontSize: 12, lineHeight: '20px',
-		letterSpacing: 'normal', whiteSpace: 'pre-wrap',
+		/* Every metric that affects glyph advance is pinned on BOTH layers. A
+		 * <textarea> otherwise keeps its UA font-weight / spacing while the div
+		 * inherits from the panel, so the same characters occupy different widths
+		 * and the caret drifts (reported as "the caret is one position left"). */
+		fontFamily: 'inherit', fontSize: 12, fontStyle: 'normal', fontWeight: 'normal',
+		fontVariant: 'normal', lineHeight: '20px',
+		letterSpacing: 'normal', wordSpacing: 'normal', textTransform: 'none',
+		textIndent: 0, tabSize: 4, direction: 'ltr',
+		whiteSpace: 'pre-wrap',
 		wordBreak: 'break-word', overflowWrap: 'break-word',
 		padding: '8px 12px', borderWidth: 1, borderStyle: 'solid',
 		borderRadius: 'var(--dsw-radius-sm)'
@@ -423,7 +437,7 @@ function QpTemplateEditor(props) {
 			background: 'transparent', borderColor: 'transparent'
 		})
 	},
-		e('span', null, ac ? props.value.slice(0, ac.caret) : ''),
+		e('span', null, ac ? text.slice(0, ac.caret) : ''),
 		e('span', { ref: markerRef, style: { display: 'inline-block', width: 0, height: '20px' } })
 	);
 
@@ -479,10 +493,10 @@ function QpTemplateEditor(props) {
 			})
 		},
 			e('div', { style: { minHeight: '100%', boxSizing: 'border-box' } },
-				props.value ? qpHightlightTemplate(props.value, true) : null)
+				text ? qpHightlightTemplate(text, true) : null)
 		),
 		e('textarea', {
-			ref: taRef, className: 'qp-textarea qp-scroll', value: props.value,
+			ref: taRef, className: 'qp-textarea qp-scroll', value: text,
 			placeholder: props.placeholder || '', disabled: !!o.disabled, spellCheck: false,
 			onChange: handleChange,
 			onKeyDown: handleKeyDown,
@@ -500,10 +514,10 @@ function QpTemplateEditor(props) {
 				composingRef.current = false;
 				setComposing(false);
 				var el = ev.target || {};
-				var text = typeof el.value === 'string' ? el.value : String(props.value || '');
-				var caret = typeof el.selectionStart === 'number' ? el.selectionStart : text.length;
+				var committed = typeof el.value === 'string' ? qpNormalizeNewlines(el.value) : text;
+				var caret = typeof el.selectionStart === 'number' ? el.selectionStart : committed.length;
 				caretRef.current = caret;
-				syncTrigger(text, caret);
+				syncTrigger(committed, caret);
 			},
 			style: Object.assign({}, shared, o.style || {}, {
 				position: 'relative', zIndex: 1, display: 'block',

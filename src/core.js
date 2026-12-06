@@ -466,6 +466,13 @@ function qpRemoveVariableOccurrences(content, name) {
 	return { content: out, count: count };
 }
 
+/* A <textarea> reports LF for CRLF input, so any index computed against text
+ * holding CRLF drifts by one per preceding line break. Normalise before both
+ * rendering the backdrop and inserting, so indices always agree. */
+function qpNormalizeNewlines(value) {
+	return typeof value === 'string' ? value.replace(/\r\n?/g, '\n') : '';
+}
+
 /* Decide whether a pending caret position may still be applied.
  * A scheduled caret restore must never win a race against typing: it is only
  * valid while the textarea still holds exactly the value it was computed for.
@@ -1064,6 +1071,7 @@ var QP_CORE = {
 	qpUnusedVariables: qpUnusedVariables, qpUndeclaredPlaceholders: qpUndeclaredPlaceholders,
 	qpRenameVariableOccurrences: qpRenameVariableOccurrences,
 	qpRemoveVariableOccurrences: qpRemoveVariableOccurrences,
+	qpNormalizeNewlines: qpNormalizeNewlines,
 	qpCaretGate: qpCaretGate,
 	qpAutocompleteContext: qpAutocompleteContext,
 	qpApplyVariableInsert: qpApplyVariableInsert,

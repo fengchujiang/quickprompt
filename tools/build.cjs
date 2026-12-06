@@ -105,12 +105,15 @@ const checks = [
 	 * IME composition must switch the textarea back to a visible colour and
 	 * hide the backdrop, otherwise Chinese candidates are invisible. */
 	['template editor highlights in place and survives IME', (() => {
-		const editor = /function QpTemplateEditor\(props\) \{[\s\S]*?props\.value \? qpHightlightTemplate\(props\.value, true\)/.test(out);
+		const editor = /function QpTemplateEditor\(props\) \{[\s\S]*?text \? qpHightlightTemplate\(text, true\)/.test(out);
 		/* The backdrop highlight must not change glyph advance, and both layers
 		 * must reserve the same scrollbar width, or the caret drifts off the text. */
 		const flat = /\.qp-ph-flat\{padding:0\}/.test(out);
 		const scrollParity = /className: 'qp-textarea qp-scroll'/.test(out) &&
-			/data-qp-role': 'highlight', className: 'qp-scroll'/.test(out);
+			/data-qp-role': 'highlight', className: 'qp-scroll'/.test(out) &&
+			/el\.style\.height = \(lines \* line \+ 18\) \+ 'px'/.test(out) &&
+			/fontWeight: 'normal'/.test(out) &&
+			/qpNormalizeNewlines\(props\.value\)/.test(out);
 		const ime = /onCompositionStart:\s*function \(\) \{[^}]*setComposing\(true\)/.test(out) &&
 			/visibility:\s*composing \? 'hidden' : 'visible'/.test(out);
 		const formUses = /qpTemplateEditor\(content,/.test(out);
@@ -139,7 +142,7 @@ const checks = [
 		/* "{{" must always react: a hint row when nothing exists yet, a state-based
 		 * trigger (works with IME), and paste suppression instead of a delta guess. */
 		const hint = /hint: true, name: ''/.test(out);
-		const imeTrigger = /onCompositionEnd: function \(ev\) \{[\s\S]{0,600}?syncTrigger\(text, caret\)/.test(out);
+		const imeTrigger = /onCompositionEnd: function \(ev\) \{[\s\S]{0,700}?syncTrigger\(committed, caret\)/.test(out);
 		const paste = /onPaste: function \(\) \{ suppressRef\.current = true; \}/.test(out);
 		return detect && keys && bridge && create && fullwidth && hint && imeTrigger && paste;
 	})()],
