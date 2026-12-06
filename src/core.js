@@ -420,6 +420,31 @@ function qpUnusedVariables(content, variables) {
 	return (variables || []).filter(function (v) { return used.indexOf(v.name) < 0; }).map(function (v) { return v.name; });
 }
 
+/* Rename every {{oldName}} occurrence in a template, keeping the rest of the
+ * text byte-identical. Exact-token matching (braces included) is required:
+ * a plain substring replace would turn {{a}} inside {{ab}} into {{b}}b}}.
+ * Returns { content, count } so callers can tell the user what changed.
+ * Empty names, unchanged names and non-strings are no-ops (count 0). */
+function qpRenameVariableOccurrences(content, oldName, newName) {
+	var text = typeof content === 'string' ? content : '';
+	var from = typeof oldName === 'string' ? oldName : '';
+	var to = typeof newName === 'string' ? newName : '';
+	if (!from || !to || from === to) return { content: text, count: 0 };
+	var token = '{{' + from + '}}';
+	var replacement = '{{' + to + '}}';
+	var out = '';
+	var pos = 0;
+	var count = 0;
+	while (pos <= text.length) {
+		var at = text.indexOf(token, pos);
+		if (at < 0) { out += text.slice(pos); break; }
+		out += text.slice(pos, at) + replacement;
+		pos = at + token.length;
+		count++;
+	}
+	return { content: out, count: count };
+}
+
 function qpUndeclaredPlaceholders(content, variables) {
 	var declared = {};
 	(variables || []).forEach(function (v) { declared[v.name] = true; });
@@ -932,6 +957,7 @@ var QP_CORE = {
 	qpExtractPlaceholders: qpExtractPlaceholders, qpRenderTemplate: qpRenderTemplate,
 	qpRenderWithDefaults: qpRenderWithDefaults,
 	qpUnusedVariables: qpUnusedVariables, qpUndeclaredPlaceholders: qpUndeclaredPlaceholders,
+	qpRenameVariableOccurrences: qpRenameVariableOccurrences,
 	qpMissingValues: qpMissingValues, qpValidatePromptDraft: qpValidatePromptDraft,
 	qpNewVariable: qpNewVariable, qpDuplicatePrompt: qpDuplicatePrompt,
 	qpSearchPrompts: qpSearchPrompts, qpSortPrompts: qpSortPrompts,

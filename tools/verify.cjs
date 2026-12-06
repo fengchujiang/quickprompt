@@ -61,7 +61,7 @@ const pkg = JSON.parse(read(r('package.json')));
 async function main() {
 	section('1. Source / manifest shape');
 	check('package name is quickprompt', () => assert.equal(pkg.name, 'quickprompt'));
-	check('version 0.2.21', () => assert.equal(pkg.version, '0.2.21'));
+	check('version 0.2.22', () => assert.equal(pkg.version, '0.2.22'));
 	check('exports["./client"] -> lib/client.js', () => assert.equal(pkg.exports['./client'], './lib/client.js'));
 	check('exports["."] -> lib/index.js (Host ESM)', () => assert.equal(pkg.exports['.'], './lib/index.js'));
 	check('dsh.client is the minimal proven manifest', () => assert.deepEqual(pkg.dsh.client, { platform: 'web' }));
@@ -874,6 +874,66 @@ async function main() {
 		let usesEditor = false;
 		walk(f.tree, (n) => { if (n.type === HT.QpTemplateEditor) usesEditor = true; });
 		assert.ok(usesEditor, 'PromptForm must use QpTemplateEditor for 原始模板');
+		hookState.prompts = prevPrompts;
+	});
+	check('qpRenameVariableOccurrences: exact token, never a substring', () => {
+		const r = C.qpRenameVariableOccurrences('x {{a}} y {{a}}', 'a', 'b');
+		assert.equal(r.content, 'x {{b}} y {{b}}');
+		assert.equal(r.count, 2);
+		/* {{ab}} must survive a rename of a — a naive substring replace corrupts it. */
+		const r2 = C.qpRenameVariableOccurrences('{{ab}} {{a}}', 'a', 'name');
+		assert.equal(r2.content, '{{ab}} {{name}}');
+		assert.equal(r2.count, 1);
+		/* No-ops: empty target (mid-edit), unchanged name, missing occurrences.
+		 * Field-by-field because the helper runs inside the VM realm. */
+		const noTarget = C.qpRenameVariableOccurrences('{{a}}', 'a', '');
+		assert.equal(noTarget.content, '{{a}}');
+		assert.equal(noTarget.count, 0);
+		const sameName = C.qpRenameVariableOccurrences('{{a}}', 'a', 'a');
+		assert.equal(sameName.content, '{{a}}');
+		assert.equal(sameName.count, 0);
+		assert.equal(C.qpRenameVariableOccurrences('no vars', 'a', 'b').count, 0);
+		/* Newlines and surrounding whitespace are preserved verbatim. */
+		const r3 = C.qpRenameVariableOccurrences('line1\n  {{a}}  \nline3', 'a', 'b');
+		assert.equal(r3.content, 'line1\n  {{b}}  \nline3');
+	});
+
+	check('PromptForm: renaming a variable rewrites the template immediately', () => {
+		const prevPrompts = hookState.prompts;
+		hookState.prompts = [{
+			id: 'pf-rename', title: 'T', description: '', content: '你好 {{a}}，还有 {{ab}} 和 {{a}}',
+			categoryId: C.QP_DEFAULT_CATEGORY_ID, tags: [], favorite: false, pinned: false,
+			variables: [{ name: 'a', type: 'text', value: '', defaultValue: '', required: false, description: '' }],
+			createdAt: 1, updatedAt: 1, deletedAt: null
+		}];
+		const props = { store: fakeStore, promptId: 'pf-rename', onDone() {}, onCancel() {} };
+		const findNameInput = (tree) => {
+			let hit = null;
+			walk(tree, (n) => { if (!hit && n.type === 'input' && n.props && n.props.placeholder === '变量名') hit = n; });
+			return hit;
+		};
+		const templateValue = (tree) => {
+			let v = null;
+			walk(tree, (n) => { if (n.type === HT.QpTemplateEditor) v = n.props.value; });
+			return v;
+		};
+		HR.reset();
+		const r1 = HR.render(HT.PromptForm, props);
+		assert.equal(templateValue(r1.tree), '你好 {{a}}，还有 {{ab}} 和 {{a}}');
+		/* One keystroke: a -> ab is exactly the dangerous case ({{ab}} exists). */
+		findNameInput(r1.tree).props.onChange({ target: { value: 'ab' } });
+		const r2 = HR.render(HT.PromptForm, props);
+		assert.equal(templateValue(r2.tree), '你好 {{ab}}，还有 {{ab}} 和 {{ab}}',
+			'both {{a}} occurrences follow the new name');
+		let noticeText = '';
+		walk(r2.tree, (n) => { (n.children || []).forEach((c) => { if (typeof c === 'string') noticeText += c; }); });
+		assert.ok(noticeText.indexOf('已同步模板中 2 处') >= 0, 'user is told how many occurrences were rewritten');
+
+		/* Clearing the name must NOT rewrite the template to {{}} */
+		const r3 = HR.render(HT.PromptForm, props);
+		findNameInput(r3.tree).props.onChange({ target: { value: '' } });
+		const r4 = HR.render(HT.PromptForm, props);
+		assert.equal(templateValue(r4.tree), '你好 {{ab}}，还有 {{ab}} 和 {{ab}}', 'empty name leaves the template alone');
 		hookState.prompts = prevPrompts;
 	});
 	check('CommandPalette: opening / closing does NOT change hook order', () => {

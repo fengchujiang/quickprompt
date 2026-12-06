@@ -111,7 +111,11 @@ const checks = [
 		const formUses = /qpTemplateEditor\(content,/.test(out);
 		const noStalePreview = !/实时预览/.test(out);
 		return editor && ime && formUses && noStalePreview;
-	})()]
+	})()],
+	/* Renaming a variable must rewrite its {{placeholders}} in the template at
+	 * the same moment, so "renamed but forgot the template" cannot happen. */
+	['variable rename syncs template placeholders', /function qpRenameVariableOccurrences/.test(out) &&
+		/qpRenameVariableOccurrences\(content, prev\.name, patch\.name\)/.test(out)]
 ];
 let bad = 0;
 for (const [label, ok] of checks) {

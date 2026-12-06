@@ -503,7 +503,25 @@ function PromptForm(props) {
 		setVariables(variables.concat([qpNewVariable(content, variables)]));
 	}
 	function patchVar(i, patch) {
-		var next = variables.slice(); next[i] = Object.assign({}, next[i], patch); setVariables(next);
+		var prev = variables[i] || {};
+		var next = variables.slice();
+		next[i] = Object.assign({}, prev, patch);
+		/* Renaming a variable rewrites its {{placeholders}} in the template at the
+		 * same moment, so a half-finished rename can never leave the template
+		 * pointing at a name that no longer exists. Typing incrementally is safe:
+		 * each keystroke renames from the previous name to the current one.
+		 * Empty / whitespace-only names are skipped (the field is mid-edit and
+		 * validation will complain on submit). */
+		if (Object.prototype.hasOwnProperty.call(patch, 'name') && typeof patch.name === 'string') {
+			var renamed = qpRenameVariableOccurrences(content, prev.name, patch.name);
+			if (renamed.count) {
+				setContent(renamed.content);
+				setNotice('已同步模板中 ' + renamed.count + ' 处 {{' + prev.name + '}} → {{' + patch.name + '}}');
+			} else if (notice && notice.indexOf('已同步模板') === 0) {
+				setNotice('');
+			}
+		}
+		setVariables(next);
 	}
 
 	function submit() {
@@ -558,6 +576,8 @@ function PromptForm(props) {
 		),
 		e('div', { style: rowStyle },
 			qpLabel('变量'),
+			e('div', { style: { fontSize: 10, color: QP_C.text3, marginTop: -2, marginBottom: 8 } },
+				'改变量名会自动同步更新模板中对应的 {{变量名}}'),
 			qpCard([
 				variables.length === 0 ? e('div', { key: 'none', style: { fontSize: 12, color: QP_C.text3, marginBottom: 10 } }, '未添加变量。需要时点击下面的「添加变量」。') : null,
 				variables.map(function (v, i) {
