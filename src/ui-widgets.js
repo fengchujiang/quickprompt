@@ -242,7 +242,6 @@ function QpTemplateEditor(props) {
 	var mirrorRef = useRef(null);
 	var markerRef = useRef(null);
 	var caretRef = useRef(0);
-	var pendingCaret = useRef(null);
 	var suppressRef = useRef(false);
 	/* Ref, not state: compositionstart and the following input event can land in
 	 * one batch, so the handler must see the flag synchronously. */
@@ -266,15 +265,19 @@ function QpTemplateEditor(props) {
 		el.style.height = (lines * line + 14) + 'px';
 	}, [props.value]);
 
-	/* Put the caret back after a programmatic insert; React re-render otherwise
-	 * drops it to the end of the value. */
-	useEffect(function () {
+	/* Caret placement after a programmatic insert.
+	 *
+	 * Do NOT restore from a useEffect on [value]: the effect fires after commit,
+	 * and a click that the mouse still delivers can move the caret afterwards —
+	 * and if the value happens not to change the pending position survives and
+	 * drags the caret back on every later edit ("caret is stuck, cannot reach the
+	 * end"). Instead the caller schedules a short, length-guarded retry. */
+	function applyCaret(at, expectLen) {
 		var el = taRef.current;
-		if (!el || pendingCaret.current == null) return;
-		var at = pendingCaret.current;
-		pendingCaret.current = null;
+		if (!el) return;
+		if (typeof expectLen === 'number' && el.value.length !== expectLen) return;
 		try { el.setSelectionRange(at, at); } catch (err) {}
-	}, [props.value]);
+	}
 
 	/* Let the panel-level Escape handler close the popup: window capture runs
 	 * before the textarea's own keydown, so the editor never sees that key. */
@@ -351,12 +354,23 @@ function QpTemplateEditor(props) {
 
 	function choose(row) {
 		if (!row || row.hint || !ac) return;
-		var caret = caretRef.current;
+		var ta = taRef.current;
+		/* Prefer the live DOM selection: caretRef can be one event behind when the
+		 * pick is made with the mouse. */
+		var caret = ta && typeof ta.selectionStart === 'number' ? ta.selectionStart : caretRef.current;
 		var applied = qpApplyVariableInsert(props.value, caret, ac, row.name);
 		if (row.create && typeof props.onCreateVariable === 'function') props.onCreateVariable(row.name);
-		pendingCaret.current = applied.caret;
 		setAc(null);
 		if (applied.content !== props.value) props.onChange(applied.content);
+		/* Land the caret after "}}" deterministically. Two guarded retries:
+		 * the first runs after React commits the new value, the second after the
+		 * click the mouse may still deliver (picking an item removes it, and the
+		 * resulting click can re-position the caret inside the token). The length
+		 * guard means a retry is skipped if the user already typed something. */
+		var at = applied.caret;
+		var expectLen = applied.content.length;
+		setTimeout(function () { applyCaret(at, expectLen); }, 0);
+		setTimeout(function () { applyCaret(at, expectLen); }, 60);
 	}
 
 	function handleKeyDown(ev) {

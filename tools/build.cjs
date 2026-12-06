@@ -137,6 +137,16 @@ const checks = [
 		const imeTrigger = /onCompositionEnd: function \(ev\) \{[\s\S]{0,600}?syncTrigger\(text, caret\)/.test(out);
 		const paste = /onPaste: function \(\) \{ suppressRef\.current = true; \}/.test(out);
 		return detect && keys && bridge && create && fullwidth && hint && imeTrigger && paste;
+	})()],
+	/* Caret placement must be a length-guarded retry issued by the pick handler,
+	 * NOT an effect on [value]: a stale pending position drags the caret back on
+	 * later edits (reported as "the caret can never reach the end of the text"). */
+	['insert caret is applied by guarded retries', (() => {
+		const helper = /function applyCaret\(at, expectLen\) \{[\s\S]{0,240}?el\.value\.length !== expectLen/.test(out);
+		const scheduled = /setTimeout\(function \(\) \{ applyCaret\(at, expectLen\); \}, 0\)/.test(out) &&
+			/setTimeout\(function \(\) \{ applyCaret\(at, expectLen\); \}, 60\)/.test(out);
+		const noEffectRestore = !/useEffect\(function \(\) \{[\s\S]{0,200}?setSelectionRange/.test(out);
+		return helper && scheduled && noEffectRestore;
 	})()]
 ];
 let bad = 0;
