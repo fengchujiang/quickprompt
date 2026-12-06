@@ -1,0 +1,8 @@
+# QuickPrompt - bundle layer.
+# A single Host Loader row makes this package a live entry; dsh-client-modules
+# scans Loader entries for a `dsh.client` declaration and serves lib/client.js
+# to the browser, where it registers the sidebar row and the main panel.
+- insert:
+    - id: quickprompt
+      name: 'quickprompt'
+      config: {}

@@ -1,0 +1,105 @@
+/* QuickPrompt · zero-dependency build.
+ *
+ * The DSH client runtime serves exactly one client entry and only seeds a few
+ * modules (react is proven available). There is no bundler / TS chain in a
+ * linked bundle, so we keep readable source fragments and concatenate them
+ * into one self-contained factory. No npm install, works fully offline.
+ *
+ *   node tools/build.js
+ */
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const ROOT = path.resolve(__dirname, '..');
+const SRC = path.join(ROOT, 'src');
+const OUT = path.join(ROOT, 'lib', 'client.js');
+
+const PARTS = [
+	'_head.part.js',
+	'core.js',
+	'ui-widgets.js',
+	'ui-views.js',
+	'entry.js',
+	'_tail.part.js'
+];
+
+let out = '';
+for (const part of PARTS) {
+	const file = path.join(SRC, part);
+	const text = fs.readFileSync(file, 'utf8');
+	/* The two .part.js files are intentionally incomplete fragments; the three
+	 * real source files must parse on their own. */
+	if (!part.endsWith('.part.js')) {
+		try { new vm.Script(text, { filename: part }); }
+		catch (err) { throw new Error('syntax error in ' + part + ': ' + err.message); }
+	}
+	out += text.replace(/\r\n/g, '\n');
+	if (!out.endsWith('\n')) out += '\n';
+	console.log('  + ' + part.padEnd(20) + text.length.toString().padStart(7) + ' bytes');
+}
+
+/* Whole-file syntax check before writing anything. */
+try { new vm.Script(out, { filename: 'lib/client.js' }); }
+catch (err) { throw new Error('syntax error in concatenated client.js: ' + err.message); }
+
+const checks = [
+	['single ModuleLoader registration', (out.match(/window\.__ModuleLoader__\.load\(/g) || []).length === 1],
+	['static inject array', /var inject = \['slots'\];/.test(out)],
+	['no priority option', !/\bpriority\s*:/.test(out)],
+	['no direct-register fallback', (out.match(/ctx\.slots\.register\(/g) || []).length === 1],
+	['no ctx.effect wrapper', !/ctx\.effect\s*\(/.test(out)],
+	['three slot contributions', (out.match(/ctx\.slots\.inject\(/g) || []).length === 1 &&
+		(out.match(/contribute\(ctx, '/g) || []).length === 3],
+	['no literal hex colours', !/#[0-9a-fA-F]{3,8}\b/.test(out)],
+	['no invented border-base alias', !/--dsw-alias-border-base/.test(out)],
+	['no IndexedDB / localStorage', !/indexedDB|localStorage|sessionStorage/i.test(out)],
+	/* Fluent 2 (DESIGN_SYSTEM.md §10/§12): no off-scale radii left inline,
+	 * focus ring must use the host's focus-ring token, no stale borderSubtle key.
+	 * Exceptions allowed by spec: tab item 0px (Pivot underline, §10) and
+	 * sidebar icon badge 5px (DESIGN_SYSTEM.md §9). */
+	['fluent2: no off-scale radii', (() => {
+		const bad = [...out.matchAll(/borderRadius:\s*(\d+)(?:px)?\b/g)]
+			.map((m) => m[1]).filter((n) => !['0', '5'].includes(n));
+		return bad.length === 0;
+	})()],
+	['fluent2: focus ring uses host token', /outline:\s*2px\s+solid\s+var\(--dsw-focus-ring-color/.test(out)],
+	['fluent2: no stale borderSubtle key', !/borderSubtle/.test(out)],
+	/* Calendar view must derive its grid from the unit-tested core helpers; an
+	 * inline weekday calculation is the classic off-by-one. */
+	['calendar reuses tested grid helpers', /qpCalendarCells\(/.test(out) && /qpOccurrencesByDay\(/.test(out)],
+	/* Pinned affordance is a real pushpin now — the old ◉/○ glyphs read as
+	 * radio buttons and were reported as unclear. */
+	['pin affordance is a pushpin, not radio glyphs', /function qpPinIcon\(/.test(out) && !/\u25C9|\u25CB/.test(out)],
+	/* The prompt form must not repeat the variable-card heading any more
+	 * (only the detail view keeps the static 「请修改变量内容」 title). */
+	['no variable-card heading inside the form', (out.match(/请修改变量内容/g) || []).length === 1],
+	/* Reported bug: Escape leaked to DSH's global handler, which treated it as
+	 * "close the plugin panel" and jumped back to the last conversation.
+	 * The fix must keep the listener in CAPTURE phase and consume the key. */
+	['global keydown is capture-phase and consumes Escape', (() => {
+		const capture = /window\.addEventListener\('keydown', onKey, true\)/.test(out);
+		const cleanup = /window\.removeEventListener\('keydown', onKey, true\)/.test(out);
+		const consumes = /if \(ev\.key !== 'Escape'\) return;[\s\S]{0,1200}?ev\.preventDefault\(\); ev\.stopPropagation\(\);/.test(out);
+		return capture && cleanup && consumes;
+	})()],
+	/* A hook-owning helper called directly makes the caller's hook count vary
+	 * with list length -> "Rendered more hooks" -> white screen. qpTextarea must
+	 * stay a pure element factory; the hooks belong to QpTextarea. */
+	['textarea hooks isolated in a component', (() => {
+		const m = out.match(/function qpTextarea\(value, onChange, placeholder, opts\) \{([\s\S]*?)\n\}/);
+		return !!m && /e\(QpTextarea,/.test(m[1]) && !/useState|useEffect|useRef/.test(m[1]);
+	})()],
+	['add-variable uses template-derived naming', (out.match(/qpNewVariable\(/g) || []).length >= 3]
+];
+let bad = 0;
+for (const [label, ok] of checks) {
+	console.log((ok ? '  OK   ' : '  FAIL ') + label);
+	if (!ok) bad++;
+}
+if (bad) throw new Error(bad + ' build assertions failed; lib/client.js NOT written');
+
+fs.mkdirSync(path.dirname(OUT), { recursive: true });
+fs.writeFileSync(OUT, out, 'utf8');
+console.log('\n  -> lib/client.js  ' + Buffer.byteLength(out, 'utf8') + ' bytes, ' +
+	out.split('\n').length + ' lines');
