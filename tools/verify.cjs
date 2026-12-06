@@ -61,7 +61,7 @@ const pkg = JSON.parse(read(r('package.json')));
 async function main() {
 	section('1. Source / manifest shape');
 	check('package name is quickprompt', () => assert.equal(pkg.name, 'quickprompt'));
-	check('version 0.2.30', () => assert.equal(pkg.version, '0.2.30'));
+	check('version 0.2.31', () => assert.equal(pkg.version, '0.2.31'));
 	check('exports["./client"] -> lib/client.js', () => assert.equal(pkg.exports['./client'], './lib/client.js'));
 	check('exports["."] -> lib/index.js (Host ESM)', () => assert.equal(pkg.exports['.'], './lib/index.js'));
 	check('dsh.client is the minimal proven manifest', () => assert.deepEqual(pkg.dsh.client, { platform: 'web' }));
@@ -848,7 +848,11 @@ async function main() {
 		assert.equal(s1.backs.length, 1, 'exactly one highlight backdrop');
 		/* The textarea's own glyphs are transparent so the backdrop shows
 		 * through; the caret keeps its colour so the box still reads as editable. */
-		assert.equal(s1.areas[0].props.style.color, 'transparent', 'textarea glyphs must be transparent');
+		/* The textarea keeps its OWN visible text: the caret is then drawn on real
+		 * glyphs, so it can never look offset (the old twin-layer recolouring could
+		 * not guarantee identical metrics and always drifted). */
+		assert.equal(s1.areas[0].props.style.color, 'var(--dsw-alias-label-primary)',
+			'textarea text must stay visible so the caret sits on real glyphs');
 		assert.equal(s1.areas[0].props.style.caretColor, 'var(--dsw-alias-label-primary)');
 		assert.equal(s1.backs[0].props.style.visibility, 'visible');
 
@@ -859,14 +863,14 @@ async function main() {
 			value, onChange() {}, placeholder: 'p', opts: {}
 		});
 		const s2 = collect(r2.tree);
-		assert.notEqual(s2.areas[0].props.style.color, 'transparent', 'composition text must be visible');
+		assert.equal(s2.areas[0].props.style.color, 'var(--dsw-alias-label-primary)', 'text stays visible during composition');
 		assert.equal(s2.backs[0].props.style.visibility, 'hidden', 'backdrop hidden during composition');
 		s2.areas[0].props.onCompositionEnd({ target: { value, selectionStart: value.length } });
 		const r3 = HR.render(HT.QpTemplateEditor, {
 			value, onChange() {}, placeholder: 'p', opts: {}
 		});
 		const s3 = collect(r3.tree);
-		assert.equal(s3.areas[0].props.style.color, 'transparent', 'highlighting returns after composition');
+		assert.equal(s3.areas[0].props.style.color, 'var(--dsw-alias-label-primary)', 'text stays visible after composition');
 		assert.equal(s3.backs[0].props.style.visibility, 'visible');
 
 		/* And the form really uses this editor for the template field. */

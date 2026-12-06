@@ -338,11 +338,12 @@
 |---|---|
 | 容器 | `position: relative`，宽度 100% |
 | 底层镜像 | `position: absolute; inset: 0; z-index: 0; overflow: hidden; pointer-events: none`；`aria-hidden`；背景 `bg-base`、边框 `border-l2`；文字 `label-primary`；内容由 `qpHightlightTemplate()` 渲染，`{{变量}}` 用 `.qp-ph`（`state-error-primary` 文字 + `bg-layer-2` 底） |
-| 上层 textarea | `position: relative; z-index: 1; background: transparent`；文字 `color: transparent`；`caret-color: label-primary`（光标必须可见）；边框 `border-l2` |
+| 上层 textarea | `position: relative; z-index: 1; background: transparent`；**文字 `color: label-primary`（必须可见）**；`caret-color: label-primary`；边框 `border-l2` |
 | 两层共用 | `font-size 12px`、`line-height 20px`、`padding 8px 12px`、`border-width 1px`、`border-radius sm`、`white-space: pre-wrap`、`word-break: break-word`、`box-sizing: border-box`、**`overflow: auto` + 同款 8px 滚动条**、**显式 `font-weight/font-style/font-variant/letter-spacing/word-spacing/text-transform/text-indent/tab-size/direction`** —— 任何一项不一致都会导致文字与高亮错位 |
 | 高度 | `行数 × 20 + 18`（上下 padding 16 + 上下边框 2）。写 `+14` 会让编辑框永远溢出 4px、永远挂着 8px 滚动条，而背景层没有 → 可用宽度差约一个字符，光标与红字必然错开 |
 | 换行 | 渲染与插入一律使用 `qpNormalizeNewlines(value)`：`<textarea>` 的 `.value` 只返回 LF，存储值若含 CRLF，索引会按行数错位 |
-| **高亮不得改变字宽** | 底层 `{{变量}}` 必须用 `.qp-ph-flat`（`padding:0`）。带 `padding:0 2px` 的 `.qp-ph` 只允许用于详情页的静态 `<pre>`：在编辑器里每个占位符会多出 4px，红字整体右移，表现为「光标像停在 `}}` 之前」「光标到不了最右」 |
+| **变量标记（不是红字）** | 编辑器里的变量用 `.qp-ph-flat` 标示：`padding:0`（零宽度）+ `bg-layer-2` 底 + **红色下划线（`box-shadow: inset 0 -2px 0 state-error-primary`）** + `color: inherit`。文字颜色不变 |
+| **禁止「透明文字 + 彩色副本」** | 早期实现让 textarea 文字透明、由背景层绘制红字。实测两层度量无法保证一致（textarea 内部排版与 `div` 不同，中文全角标点尤其明显），偏差虽小但**恒定存在**，会表现为「光标永远偏半格」。任何方案都必须让**光标落在文字所在的同一层**；需要彩色字形时应改用单层可编辑容器，不得再叠加彩色副本 |
 | 滚动 | textarea `onScroll` 同步 `scrollTop/scrollLeft` 给底层；`maxRows` 12 行后滚动 |
 | 自动撑高 | 与 `QpTextarea` 相同：3 → 12 行，`height = 行数 × 20 + 14` |
 

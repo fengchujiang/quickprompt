@@ -108,7 +108,8 @@ const checks = [
 		const editor = /function QpTemplateEditor\(props\) \{[\s\S]*?text \? qpHightlightTemplate\(text, true\)/.test(out);
 		/* The backdrop highlight must not change glyph advance, and both layers
 		 * must reserve the same scrollbar width, or the caret drifts off the text. */
-		const flat = /\.qp-ph-flat\{padding:0\}/.test(out);
+		const flat = /\.qp-ph-flat\{padding:0;color:inherit/.test(out) &&
+			!/color: composing \? QP_C\.text : 'transparent'/.test(out);
 		const scrollParity = /className: 'qp-textarea qp-scroll'/.test(out) &&
 			/data-qp-role': 'highlight', className: 'qp-scroll'/.test(out) &&
 			/el\.style\.height = \(lines \* line \+ 18\) \+ 'px'/.test(out) &&
