@@ -90,7 +90,16 @@ const checks = [
 		const m = out.match(/function qpTextarea\(value, onChange, placeholder, opts\) \{([\s\S]*?)\n\}/);
 		return !!m && /e\(QpTextarea,/.test(m[1]) && !/useState|useEffect|useRef/.test(m[1]);
 	})()],
-	['add-variable uses template-derived naming', (out.match(/qpNewVariable\(/g) || []).length >= 3]
+	['add-variable uses template-derived naming', (out.match(/qpNewVariable\(/g) || []).length >= 3],
+	/* Reported bug: a row key built from the editable variable name changes on
+	 * every keystroke, so React remounts the row and the input loses focus.
+	 * Keys must be positional; the name may never appear in a key expression. */
+	['variable rows keyed by position, not by name', (() => {
+		const keys = [...out.matchAll(/key:\s*([^,\n}]+)/g)].map((m) => m[1]);
+		const nameKeyed = keys.filter((k) => /^\s*v\s*\.\s*name\b/.test(k));
+		const positional = (out.match(/key:\s*'var-'\s*\+\s*i/g) || []).length >= 2;
+		return nameKeyed.length === 0 && positional;
+	})()]
 ];
 let bad = 0;
 for (const [label, ok] of checks) {

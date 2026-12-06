@@ -1,5 +1,17 @@
 # QuickPrompt · CHANGELOG
 
+## v0.2.19 — 2026-12-06 · 修复变量名输入框逐字失焦（用户反馈）
+
+用户反馈：「新建 Prompt 时修改变量名称，每输入一个字母，输入框就失去焦点，只能一个字母一个字母地点回来输入」。
+
+**根因**：变量行的 React `key` 用了 `v.name + '-' + i`。React 用 key 判断"这是不是同一行"；改名字时每敲一个字符 key 就变了，React 认为旧行消失、新行出现，于是**卸载并重建整行 DOM**，正在聚焦的 `<input>` 随之销毁——焦点丢失、光标归零。
+
+1. **变量行 key 改为按位置**：`key: 'var-' + i`（`PromptForm` 与 `PromptDetail` 两处）。编辑期间行位置不变，key 恒定，React 只更新 props，DOM 与焦点保持。输入框是受控组件（`value` 来自 state），位置 key 不会出现"删一行后显示错值"。
+2. **构建期静态守卫**：`build.cjs` 新增第 19 条断言「variable rows keyed by position, not by name」——扫描所有 `key:` 表达式，禁止 `v.name` 形式，并要求存在至少 2 处 `key: 'var-' + i`。
+3. **回归测试**：`verify.cjs` 新增「编辑变量名时行保持挂载」——渲染编辑态 PromptForm，取变量名输入框触发一次 onChange，再渲染，断言行 key 前后一致（`['var-0']`）、受控值正确显示；同时对 `PromptDetail` 做同样断言。
+
+验证：`build.cjs` **19** 项断言全绿；`verify.cjs` **95 PASS / 0 FAIL**。两条守卫均做过**敏感性反向验证**：把 `key: v.name + '-' + i` 注回源码后，verify 该项立刻 FAIL（"variable row must be keyed by position"），build 第 19 条也 FAIL 且拒绝写出 `lib/client.js`；恢复后全绿。
+
 ## v0.2.18 — 2026-12-06 · 循环待办删除改三选弹窗（用户反馈）
 
 用户反馈：「日历中删除某一天的循环事件，会自动把全部循环日期的待办都删除」。

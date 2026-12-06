@@ -1,7 +1,7 @@
 # QuickPrompt
 
 DSH 左侧栏主面板插件：Prompt Library、分类管理、仅 `text` 长文本变量、轻量循环任务与 JSON 备份。
-Version `0.2.18` · 目标运行时 DSH Desktop `0.2.2-rc.5` · 纯本地、零外部依赖、离线可构建。
+Version `0.2.19` · 目标运行时 DSH Desktop `0.2.2-rc.5` · 纯本地、零外部依赖、离线可构建。
 UI 视觉语言：**Fluent 2**（`https://fluent2.microsoft.design/`），设计规范见仓库根目录 [`DESIGN_SYSTEM.md`](../DESIGN_SYSTEM.md) —— **任何 UI 改动优先参考该文档**。
 
 ---

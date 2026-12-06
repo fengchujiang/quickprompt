@@ -476,7 +476,12 @@ function PromptForm(props) {
 			qpCard([
 				variables.length === 0 ? e('div', { key: 'none', style: { fontSize: 12, color: QP_C.text3, marginBottom: 10 } }, '未添加变量。需要时点击下面的「添加变量」。') : null,
 				variables.map(function (v, i) {
-					return e('div', { key: v.name + '-' + i, style: { display: 'flex', gap: 8, alignItems: 'center', marginBottom: 10, flexWrap: 'wrap' } },
+					/* Key MUST NOT contain the variable name: a name-based key changes on
+					 * every keystroke, so React unmounts and remounts the row and the
+					 * focused input is destroyed mid-typing. Position is stable while
+					 * typing; inputs are controlled, so index keys cannot show stale
+					 * values after a delete. */
+					return e('div', { key: 'var-' + i, style: { display: 'flex', gap: 8, alignItems: 'center', marginBottom: 10, flexWrap: 'wrap' } },
 						e('div', { style: { width: 170 } }, qpInput(v.name, function (x) { patchVar(i, { name: x }); }, '变量名')),
 						qpIconBtn('\u2398', function () {
 							qpCopy('{{' + v.name + '}}', function () { setCopied(v.name); setError(''); }, function () { setError('复制失败，请手动选择'); });
@@ -600,7 +605,8 @@ function PromptDetail(props) {
 			),
 			p.variables.length === 0 ? e('div', { key: 'none', style: { fontSize: 12, color: QP_C.text3 } }, '此 Prompt 没有变量。编辑时可在同一页开启变量设置。') : null,
 			p.variables.map(function (v, i) {
-				return e('div', { key: v.name + i, style: { marginBottom: 12, paddingBottom: 12, borderBottom: '0.5px solid ' + QP_C.borderL1 } },
+				/* Same rule as PromptForm: never key a row by its editable name. */
+				return e('div', { key: 'var-' + i, style: { marginBottom: 12, paddingBottom: 12, borderBottom: '0.5px solid ' + QP_C.borderL1 } },
 					e('div', { style: { display: 'flex', gap: 8, alignItems: 'center', marginBottom: 6 } },
 						e('code', { style: { fontSize: 11, color: QP_C.placeholder } }, '{{' + v.name + '}}'),
 						qpIconBtn('\u2398', function () {

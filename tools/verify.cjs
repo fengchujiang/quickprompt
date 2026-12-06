@@ -61,7 +61,7 @@ const pkg = JSON.parse(read(r('package.json')));
 async function main() {
 	section('1. Source / manifest shape');
 	check('package name is quickprompt', () => assert.equal(pkg.name, 'quickprompt'));
-	check('version 0.2.18', () => assert.equal(pkg.version, '0.2.18'));
+	check('version 0.2.19', () => assert.equal(pkg.version, '0.2.19'));
 	check('exports["./client"] -> lib/client.js', () => assert.equal(pkg.exports['./client'], './lib/client.js'));
 	check('exports["."] -> lib/index.js (Host ESM)', () => assert.equal(pkg.exports['.'], './lib/index.js'));
 	check('dsh.client is the minimal proven manifest', () => assert.deepEqual(pkg.dsh.client, { platform: 'web' }));
@@ -777,6 +777,46 @@ async function main() {
 		const r3 = HR.render(HT.PromptForm, formProps);
 		assert.deepEqual(r3.seq, baseSeq);
 		lastTree = r3.tree;
+	});
+	check('PromptForm: editing a variable name keeps the row mounted (focus-loss regression)', () => {
+		/* A name-based React key changes on every keystroke, so React swaps the
+		 * row subtree and the focused <input> is destroyed mid-typing. The key
+		 * must therefore be positional ('var-<i>'). */
+		const prevPrompts = hookState.prompts;
+		hookState.prompts = [{
+			id: 'pf-focus', title: 'T', description: '', content: 'hi {{a}}',
+			categoryId: C.QP_DEFAULT_CATEGORY_ID, tags: [], favorite: false, pinned: false,
+			variables: [{ name: 'a', type: 'text', value: '', defaultValue: '', required: false, description: '' }],
+			createdAt: 1, updatedAt: 1, deletedAt: null
+		}];
+		const props = { store: fakeStore, promptId: 'pf-focus', onDone() {}, onCancel() {} };
+		const rowKeys = (tree) => {
+			const out = [];
+			walk(tree, (n) => {
+				if (n.props && typeof n.props.key === 'string' && n.props.key.indexOf('var-') === 0) out.push(n.props.key);
+			});
+			return out;
+		};
+		const nameInput = (tree) => {
+			let hit = null;
+			walk(tree, (n) => { if (!hit && n.type === 'input' && n.props && n.props.placeholder === '变量名') hit = n; });
+			return hit;
+		};
+		HR.reset();
+		const r1 = HR.render(HT.PromptForm, props);
+		assert.deepEqual(rowKeys(r1.tree), ['var-0'], 'variable row must be keyed by position');
+		const inp = nameInput(r1.tree);
+		assert.ok(inp, 'variable-name input not found');
+		/* Type one character: state updates, same key must come back. */
+		inp.props.onChange({ target: { value: 'ab' } });
+		const r2 = HR.render(HT.PromptForm, props);
+		assert.deepEqual(rowKeys(r2.tree), ['var-0'], 'key must not change when the name changes');
+		assert.equal(nameInput(r2.tree).props.value, 'ab', 'controlled input shows the typed value');
+		/* Same rule applies to the detail panel's variable list. */
+		HR.reset();
+		const d = HR.render(HT.PromptDetail, { store: fakeStore, promptId: 'pf-focus', onBack() {}, onEdit() {}, onDelete() {}, onToast() {} });
+		assert.deepEqual(rowKeys(d.tree), ['var-0'], 'detail rows are positional too');
+		hookState.prompts = prevPrompts;
 	});
 	check('CommandPalette: opening / closing does NOT change hook order', () => {
 		HR.reset();
