@@ -61,7 +61,7 @@ const pkg = JSON.parse(read(r('package.json')));
 async function main() {
 	section('1. Source / manifest shape');
 	check('package name is quickprompt', () => assert.equal(pkg.name, 'quickprompt'));
-	check('version 0.2.22', () => assert.equal(pkg.version, '0.2.22'));
+	check('version 0.2.23', () => assert.equal(pkg.version, '0.2.23'));
 	check('exports["./client"] -> lib/client.js', () => assert.equal(pkg.exports['./client'], './lib/client.js'));
 	check('exports["."] -> lib/index.js (Host ESM)', () => assert.equal(pkg.exports['.'], './lib/index.js'));
 	check('dsh.client is the minimal proven manifest', () => assert.deepEqual(pkg.dsh.client, { platform: 'web' }));
@@ -934,6 +934,95 @@ async function main() {
 		findNameInput(r3.tree).props.onChange({ target: { value: '' } });
 		const r4 = HR.render(HT.PromptForm, props);
 		assert.equal(templateValue(r4.tree), '你好 {{ab}}，还有 {{ab}} 和 {{ab}}', 'empty name leaves the template alone');
+		hookState.prompts = prevPrompts;
+	});
+	check('qpRemoveVariableOccurrences: exact token, no collateral damage', () => {
+		const r = C.qpRemoveVariableOccurrences('a {{x}} b {{x}}', 'x');
+		assert.equal(r.content, 'a  b ');
+		assert.equal(r.count, 2);
+		/* {{xy}} must survive deleting x. */
+		const r2 = C.qpRemoveVariableOccurrences('{{xy}} {{x}}', 'x');
+		assert.equal(r2.content, '{{xy}} ');
+		assert.equal(r2.count, 1);
+		assert.equal(C.qpRemoveVariableOccurrences('{{x}}', '').count, 0);
+		assert.equal(C.qpRemoveVariableOccurrences('plain text', 'x').count, 0);
+		/* Newlines / spacing around the token are left exactly as they were. */
+		assert.equal(C.qpRemoveVariableOccurrences('l1\n  {{x}}  \nl3', 'x').content, 'l1\n    \nl3');
+	});
+
+	check('PromptForm: deleting a variable also removes its {{placeholders}}', () => {
+		const prevPrompts = hookState.prompts;
+		hookState.prompts = [{
+			id: 'pf-del', title: 'T', description: '', content: 'A {{a}} B {{ab}} C {{a}}',
+			categoryId: C.QP_DEFAULT_CATEGORY_ID, tags: [], favorite: false, pinned: false,
+			variables: [
+				{ name: 'a', type: 'text', value: '', defaultValue: '', required: false, description: '' },
+				{ name: 'ab', type: 'text', value: '', defaultValue: '', required: false, description: '' }
+			],
+			createdAt: 1, updatedAt: 1, deletedAt: null
+		}];
+		const props = { store: fakeStore, promptId: 'pf-del', onDone() {}, onCancel() {} };
+		const deleteButtons = (tree) => {
+			const out = [];
+			walk(tree, (n) => {
+				if (n.type === 'button' && n.props && typeof n.props.title === 'string' &&
+					n.props.title.indexOf('删除变量') === 0) out.push(n);
+			});
+			return out;
+		};
+		const templateValue = (tree) => {
+			let v = null;
+			walk(tree, (n) => { if (n.type === HT.QpTemplateEditor) v = n.props.value; });
+			return v;
+		};
+		const nameValues = (tree) => {
+			const out = [];
+			walk(tree, (n) => {
+				if (n.type === 'input' && n.props && n.props.placeholder === '变量名') out.push(n.props.value);
+			});
+			return out;
+		};
+		HR.reset();
+		const r1 = HR.render(HT.PromptForm, props);
+		assert.equal(deleteButtons(r1.tree).length, 2, 'one delete button per variable');
+		/* Delete the first variable (a) — its two references must go, {{ab}} stays. */
+		deleteButtons(r1.tree)[0].props.onClick({ stopPropagation() {} });
+		const r2 = HR.render(HT.PromptForm, props);
+		assert.equal(templateValue(r2.tree), 'A  B {{ab}} C ',
+			'both {{a}} occurrences removed and {{ab}} untouched');
+		assert.deepEqual(nameValues(r2.tree), ['ab'], 'only the other variable remains');
+		let noticeText = '';
+		walk(r2.tree, (n) => { (n.children || []).forEach((c) => { if (typeof c === 'string') noticeText += c; }); });
+		assert.ok(noticeText.indexOf('已从模板中删除 2 处 {{a}}') >= 0, 'user is told what was removed');
+		hookState.prompts = prevPrompts;
+	});
+
+	check('PromptDetail: deleting a variable patches the template too', () => {
+		const prevPrompts = hookState.prompts;
+		hookState.prompts = [{
+			id: 'pd-del', title: 'T', description: '', content: 'x {{a}} y {{ab}}',
+			categoryId: C.QP_DEFAULT_CATEGORY_ID, tags: [], favorite: false, pinned: false,
+			variables: [
+				{ name: 'a', type: 'text', value: '', defaultValue: '', required: false, description: '' },
+				{ name: 'ab', type: 'text', value: '', defaultValue: '', required: false, description: '' }
+			],
+			createdAt: 1, updatedAt: 1, deletedAt: null
+		}];
+		HR.reset();
+		const tree = HR.render(HT.PromptDetail, {
+			store: fakeStore, promptId: 'pd-del', onBack() {}, onEdit() {}, onDelete() {}, onToast() {}
+		}).tree;
+		const btns = [];
+		walk(tree, (n) => {
+			if (n.type === 'button' && n.props && typeof n.props.title === 'string' &&
+				n.props.title.indexOf('删除变量') === 0) btns.push(n);
+		});
+		assert.equal(btns.length, 2);
+		btns[0].props.onClick({ stopPropagation() {} });
+		const saved = hookState.prompts[0];
+		assert.equal(saved.content, 'x  y {{ab}}', 'detail delete rewrites stored content');
+		assert.equal(saved.variables.length, 1);
+		assert.equal(saved.variables[0].name, 'ab');
 		hookState.prompts = prevPrompts;
 	});
 	check('CommandPalette: opening / closing does NOT change hook order', () => {

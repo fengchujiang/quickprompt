@@ -115,7 +115,12 @@ const checks = [
 	/* Renaming a variable must rewrite its {{placeholders}} in the template at
 	 * the same moment, so "renamed but forgot the template" cannot happen. */
 	['variable rename syncs template placeholders', /function qpRenameVariableOccurrences/.test(out) &&
-		/qpRenameVariableOccurrences\(content, prev\.name, patch\.name\)/.test(out)]
+		/qpRenameVariableOccurrences\(content, prev\.name, patch\.name\)/.test(out)],
+	/* Deleting a variable must remove its {{placeholders}} from the template in
+	 * the form AND in the detail panel, so no dangling reference survives. */
+	['variable delete syncs template placeholders', /function qpRemoveVariableOccurrences/.test(out) &&
+		/qpRemoveVariableOccurrences\(content, v\.name\)/.test(out) &&
+		/qpRemoveVariableOccurrences\(p\.content, v\.name\)/.test(out)]
 ];
 let bad = 0;
 for (const [label, ok] of checks) {

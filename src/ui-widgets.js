@@ -523,6 +523,20 @@ function PromptForm(props) {
 		}
 		setVariables(next);
 	}
+	/* Deleting a variable also deletes its {{placeholders}} from the template,
+	 * so a removed variable cannot leave dangling references behind. */
+	function removeVariable(i) {
+		var v = variables[i];
+		if (!v) return;
+		var removed = qpRemoveVariableOccurrences(content, v.name);
+		if (removed.count) {
+			setContent(removed.content);
+			setNotice('已从模板中删除 ' + removed.count + ' 处 {{' + v.name + '}}');
+		} else if (notice && (notice.indexOf('已同步模板') === 0 || notice.indexOf('已从模板中删除') === 0)) {
+			setNotice('');
+		}
+		setVariables(variables.filter(function (_, j) { return j !== i; }));
+	}
 
 	function submit() {
 		var check = qpValidatePromptDraft({ title: title, content: content, variables: variables }, state.categories);
@@ -577,7 +591,7 @@ function PromptForm(props) {
 		e('div', { style: rowStyle },
 			qpLabel('变量'),
 			e('div', { style: { fontSize: 10, color: QP_C.text3, marginTop: -2, marginBottom: 8 } },
-				'改变量名会自动同步更新模板中对应的 {{变量名}}'),
+				'改变量名或删除变量会自动同步更新模板中对应的 {{变量名}}'),
 			qpCard([
 				variables.length === 0 ? e('div', { key: 'none', style: { fontSize: 12, color: QP_C.text3, marginBottom: 10 } }, '未添加变量。需要时点击下面的「添加变量」。') : null,
 				variables.map(function (v, i) {
@@ -594,7 +608,7 @@ function PromptForm(props) {
 						e('div', { style: { flex: 1, minWidth: 220 } }, qpInput(v.value, function (x) { patchVar(i, { value: x }); }, '变量值（单行）')),
 						e('label', { style: { display: 'flex', alignItems: 'center', gap: 4, fontSize: 11, color: QP_C.text2, paddingTop: 8 } },
 							e('input', { type: 'checkbox', checked: !!v.required, onChange: function (ev) { patchVar(i, { required: ev.target.checked }); } }), '必填'),
-						qpIconBtn('\u2715', function () { setVariables(variables.filter(function (_, j) { return j !== i; })); }, '删除变量', { danger: true })
+						qpIconBtn('\u2715', function () { removeVariable(i); }, '删除变量（同时移除模板中的引用）', { danger: true })
 					);
 				}),
 				e('div', { key: 'add', style: { display: 'flex', gap: 10, alignItems: 'center', marginTop: 6 } },
@@ -722,7 +736,15 @@ function PromptDetail(props) {
 						e('span', { style: { flex: 1 } }),
 						e('label', { style: { display: 'flex', gap: 4, alignItems: 'center', fontSize: 10, color: QP_C.text2 } },
 							e('input', { type: 'checkbox', checked: !!v.required, onChange: function (ev) { patchVar(i, { required: ev.target.checked }); } }), '必填'),
-						qpIconBtn('\u2715', function () { patch({ variables: p.variables.filter(function (_, j) { return j !== i; }) }); }, '删除变量', { danger: true })
+						qpIconBtn('\u2715', function () {
+							var removed = qpRemoveVariableOccurrences(p.content, v.name);
+							var obj = { variables: p.variables.filter(function (_, j) { return j !== i; }) };
+							if (removed.count) {
+								obj.content = removed.content;
+								setToast('已从模板中删除 ' + removed.count + ' 处 {{' + v.name + '}}');
+							}
+							patch(obj);
+						}, '删除变量（同时移除模板中的引用）', { danger: true })
 					),
 					e('div', { style: { flex: 1, minWidth: 220 } }, qpInput(v.value, function (x) { patchVar(i, { value: x }); }, '变量值（单行）')),
 				);

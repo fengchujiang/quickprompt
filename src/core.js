@@ -445,6 +445,27 @@ function qpRenameVariableOccurrences(content, oldName, newName) {
 	return { content: out, count: count };
 }
 
+/* Delete every {{name}} occurrence from a template. Exact token only — the same
+ * reason as the rename helper: removing "a" must never touch {{ab}}.
+ * Returns { content, count }. Empty / missing names are no-ops. */
+function qpRemoveVariableOccurrences(content, name) {
+	var text = typeof content === 'string' ? content : '';
+	var target = typeof name === 'string' ? name : '';
+	if (!target) return { content: text, count: 0 };
+	var token = '{{' + target + '}}';
+	var out = '';
+	var pos = 0;
+	var count = 0;
+	while (pos <= text.length) {
+		var at = text.indexOf(token, pos);
+		if (at < 0) { out += text.slice(pos); break; }
+		out += text.slice(pos, at);
+		pos = at + token.length;
+		count++;
+	}
+	return { content: out, count: count };
+}
+
 function qpUndeclaredPlaceholders(content, variables) {
 	var declared = {};
 	(variables || []).forEach(function (v) { declared[v.name] = true; });
@@ -958,6 +979,7 @@ var QP_CORE = {
 	qpRenderWithDefaults: qpRenderWithDefaults,
 	qpUnusedVariables: qpUnusedVariables, qpUndeclaredPlaceholders: qpUndeclaredPlaceholders,
 	qpRenameVariableOccurrences: qpRenameVariableOccurrences,
+	qpRemoveVariableOccurrences: qpRemoveVariableOccurrences,
 	qpMissingValues: qpMissingValues, qpValidatePromptDraft: qpValidatePromptDraft,
 	qpNewVariable: qpNewVariable, qpDuplicatePrompt: qpDuplicatePrompt,
 	qpSearchPrompts: qpSearchPrompts, qpSortPrompts: qpSortPrompts,
