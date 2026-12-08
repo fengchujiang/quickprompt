@@ -1,7 +1,6 @@
 {
   "name": "quickprompt",
   "version": "0.2.33",
-  "private": true,
   "description": "QuickPrompt - a DSH sidebar panel for Prompt Library, categories, text variables and lightweight recurring tasks",
   "type": "module",
   "main": "lib/index.js",
@@ -12,6 +11,13 @@
     "./icon": "./icon.svg"
   },
   "license": "MIT",
+  "files": [
+    "src",
+    "lib",
+    "cordis.patch.yml",
+    "README.md",
+    "CHANGELOG.md"
+  ],
   "dsh": {
     "bundle": { "patch": "./cordis.patch.yml" },
     "client": {
