@@ -162,6 +162,18 @@ const checks = [
 			/setTimeout\(function \(\) \{ applyCaret\(at, expectLen\); \}, 60\)/.test(out);
 		const noEffectRestore = !/useEffect\(function \(\) \{[\s\S]{0,200}?setSelectionRange/.test(out);
 		return gate && helper && scheduled && noEffectRestore;
+	})()],
+	/* Copying consumes the values: both detail-view copy buttons must clear the
+	 * live inputs afterwards. Only `value` may be cleared — wiping `defaultValue`
+	 * too would make the second copy lose the text it just produced. */
+	['copy buttons clear the variable inputs, never the defaults', (() => {
+		/* Scope the check to the helper body: `defaultValue: ''` is legitimate
+		 * elsewhere (a freshly created variable starts with an empty default). */
+		const body = (out.match(/function clearVariableValues\(\) \{[\s\S]*?\n\t\}/) || [''])[0];
+		const clearsValue = /Object\.assign\(\{\}, v, \{ value: '' \}\)/.test(body);
+		const keepsDefault = body !== '' && !/defaultValue/.test(body);
+		const wired = (out.match(/clearVariableValues\(\)/g) || []).length >= 3; /* definition + 2 callers */
+		return clearsValue && keepsDefault && wired;
 	})()]
 ];
 let bad = 0;

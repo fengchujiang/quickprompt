@@ -40,7 +40,11 @@ async function checkAsync(label, fn) {
 	try {
 		if (await fn() === SKIP) return;
 		passed++; console.log('  PASS  ' + label);
-	} catch (err) { failed++; failures.push(label + ' :: ' + err.message); console.log('  FAIL  ' + label + '  -> ' + err.message); }
+	} catch (err) {
+		failed++; failures.push(label + ' :: ' + err.message);
+		console.log('  FAIL  ' + label + '  -> ' + err.message);
+		if (process.env.QP_STACK) console.error(err.stack);
+	}
 }
 
 /* True only in the development workspace: the local DSH profile has this exact
@@ -84,7 +88,7 @@ const pkg = JSON.parse(read(r('package.json')));
 async function main() {
 	section('1. Source / manifest shape');
 	check('package name is quickprompt', () => assert.equal(pkg.name, 'quickprompt'));
-	check('version 0.2.33', () => assert.equal(pkg.version, '0.2.33'));
+	check('version 0.2.34', () => assert.equal(pkg.version, '0.2.34'));
 	check('exports["./client"] -> lib/client.js', () => assert.equal(pkg.exports['./client'], './lib/client.js'));
 	check('exports["."] -> lib/index.js (Host ESM)', () => assert.equal(pkg.exports['.'], './lib/index.js'));
 	check('dsh.client is the minimal proven manifest', () => assert.deepEqual(pkg.dsh.client, { platform: 'web' }));
@@ -721,7 +725,15 @@ async function main() {
 		return {
 			exported,
 			reset() { slots.length = 0; idx = 0; seq = []; },
-			render(fn, props) { idx = 0; seq = []; const tree = fn(props); return { tree, seq: seq.slice() }; }
+			render(fn, props) { idx = 0; seq = []; const tree = fn(props); return { tree, seq: seq.slice() }; },
+			/* qpCopy prefers navigator.clipboard; inside this sandbox it is null,
+			 * so every copy falls through to execCommand (absent) and fails. Give
+			 * tests a stub that records the text and resolves like the real API. */
+			stubClipboard(record) {
+				sb.navigator.clipboard = record === null ? null : {
+					writeText(text) { record.push(text); return Promise.resolve(); }
+				};
+			}
 		};
 	}
 	function walk(node, visit) {
@@ -1051,6 +1063,53 @@ async function main() {
 		assert.equal(saved.variables.length, 1);
 		assert.equal(saved.variables[0].name, 'ab');
 		hookState.prompts = prevPrompts;
+	});
+	/* Must be awaited: an un-awaited async body yields at its first await, and the
+	 * later store tests then swap hookState out from under it. */
+	await checkAsync('PromptDetail: both copy buttons clear the variable inputs, keep defaults', async () => {
+		const prev = hookState.prompts;
+		hookState.prompts = [{
+			id: 'pd-clear', title: 'T', description: '', content: 'hi {{a}} {{b}}',
+			categoryId: C.QP_DEFAULT_CATEGORY_ID, tags: [], favorite: false, pinned: false,
+			variables: [
+				{ name: 'a', type: 'text', value: 'AAA', defaultValue: 'Adef', required: false, description: '' },
+				{ name: 'b', type: 'text', value: '', defaultValue: 'Bdef', required: false, description: '' }
+			],
+			createdAt: 1, updatedAt: 1, deletedAt: null
+		}];
+		const copied = [];
+		HR.stubClipboard(copied);
+		HR.reset();
+		const props = { store: fakeStore, promptId: 'pd-clear', onEdit() {}, onDelete() {} };
+
+		/* 复制变量内容: the text is computed from the LIVE values, then the
+		 * fields are cleared, so the next copy starts from empty inputs. */
+		click(HR.render(HT.PromptDetail, props).tree, '复制变量内容');
+		await Promise.resolve(); await Promise.resolve();
+		assert.equal(copied[0], 'hi AAA Bdef', 'copy used the value typed in the field');
+		const after = hookState.prompts[0].variables;
+		assert.equal(after[0].value, '', 'live input must be cleared after copying');
+		assert.equal(after[1].value, '');
+		assert.equal(after[0].defaultValue, 'Adef', 'default must survive so repeats still produce text');
+		assert.equal(after[1].defaultValue, 'Bdef');
+
+		const r2 = HR.render(HT.PromptDetail, props);
+		assert.ok(textOf(r2.tree).indexOf('变量值已清空') >= 0,
+			'the toast must say the inputs were cleared, not silently drop them');
+
+		/* 复制原始模板 clears too; with nothing left to clear the toast is plain. */
+		click(r2.tree, '复制原始模板');
+		await Promise.resolve(); await Promise.resolve();
+		assert.equal(copied[1], 'hi Adef Bdef', 'original-template copy uses persisted defaults');
+		const r3 = HR.render(HT.PromptDetail, props);
+		const toastNow = textOf(r3.tree);
+		assert.ok(toastNow.indexOf('已复制原始模板') >= 0, 'copy-original toast missing');
+		assert.equal(toastNow.indexOf('变量值已清空'), -1,
+			'no clear notice when there was nothing to clear');
+		assert.equal(hookState.prompts[0].variables[0].value, '', 'still empty');
+
+		HR.stubClipboard(null);
+		hookState.prompts = prev;
 	});
 	check('qpAutocompleteContext: half + full width trigger, closed tokens rejected', () => {
 		const half = C.qpAutocompleteContext('hi {{na', 7);

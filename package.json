@@ -1,6 +1,6 @@
 {
   "name": "quickprompt",
-  "version": "0.2.33",
+  "version": "0.2.34",
   "description": "QuickPrompt - a DSH sidebar panel for Prompt Library, categories, text variables and lightweight recurring tasks",
   "type": "module",
   "main": "lib/index.js",
